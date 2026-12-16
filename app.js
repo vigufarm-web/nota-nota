@@ -1,7 +1,5 @@
 "use strict";
 
-const testMode = new URLSearchParams(location.search).get("uji") === "1";
-const recordStorage = testMode ? sessionStorage : localStorage;
 const storageKey = "dana-kebun-v1";
 const folderStorageKey = "dana-kebun-drive-root";
 const stages = {
@@ -62,7 +60,7 @@ function renderSettings() {
 
 function readRecords() {
   try {
-    const data = JSON.parse(recordStorage.getItem(storageKey) ?? "[]");
+    const data = JSON.parse(localStorage.getItem(storageKey) ?? "[]");
     if (!Array.isArray(data)) throw new Error("Format data tidak valid");
     return data;
   } catch {
@@ -75,7 +73,7 @@ function readRecords() {
 function commit(nextRecords) {
   if (!storageReadable) throw new Error("Data browser belum bisa dibaca.");
   try {
-    recordStorage.setItem(storageKey, JSON.stringify(nextRecords));
+    localStorage.setItem(storageKey, JSON.stringify(nextRecords));
   } catch {
     throw new Error("Data gagal disimpan. Periksa penyimpanan browser.");
   }
@@ -397,12 +395,11 @@ window.addEventListener("storage", event => {
   if (event.key === folderStorageKey) {
     driveRoot = readRoot();
     renderSettings();
-  } else if (event.key === storageKey && event.storageArea === recordStorage) {
+  } else if (event.key === storageKey) {
     records = readRecords();
     renderList();
   } else return;
   if (!uploading && detailDialog.open && records.some(r => r.id === selectedId)) showDetails(selectedId);
 });
-if (testMode) document.querySelector(".top .local").textContent = "Mode uji. Pengajuan dihapus saat tab ditutup.";
 renderSettings();
 renderList();

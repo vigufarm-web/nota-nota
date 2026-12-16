@@ -120,6 +120,7 @@ input::file-selector-button {
 .metric-missing strong { color: var(--warning-text); }
 
 .workspace-grid { display: grid; grid-template-columns: minmax(0, 1fr) 275px; align-items: start; gap: 20px; }
+.workspace-grid:has(.settings-panel[hidden]) { grid-template-columns: minmax(0, 1fr); }
 .request-panel { min-width: 0; overflow: hidden; }
 .list-head { padding: 20px 19px 0; display: flex; gap: 12px; align-items: start; justify-content: space-between; flex-wrap: wrap; }
 .list-count { color: var(--muted); margin-top: 4px; font-size: .79rem; }
@@ -214,6 +215,10 @@ dialog::backdrop { background: #12271dc9; }
 .cash-summary strong { margin-top: 3px; font-size: 1.08rem; color: var(--green-dark); overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
 .cash-summary .over-budget:last-child { background: #fbeae8; border-color: #f2d3cf; }
 .over-budget strong { color: var(--danger); }
+.cash-ledger { margin: 8px 0 14px; }
+.cash-ledger summary { color: var(--green-dark); cursor: pointer; font-size: .88rem; }
+.cash-ledger table { min-width: 500px; margin-top: 8px; }
+.cash-ledger :is(th, td):nth-child(n+3) { text-align: right; white-space: nowrap; }
 .receipts { border-top: 1px solid var(--line); padding-top: 16px; }
 .receipt-head, .receipt-heading, .receipt-actions { display: flex; align-items: center; gap: 8px; }
 .receipt-head { justify-content: space-between; flex-wrap: wrap; }

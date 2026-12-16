@@ -225,7 +225,7 @@ window.createDanaDrive = function createDanaDrive(rawClientId, { apiKey, project
     let session = sessions.get(key);
     if (session?.result) return session.result;
     const parent = await rootFolder(root, accessToken);
-    if (!parent) throw new Error("Hubungkan kembali folder induk dari pengaturan Google Drive.");
+    if (!parent) throw new Error("Hubungkan Google Drive dan pilih folder induk yang sudah ditetapkan.");
     const find = () => findFolder(root, parent, request, accessToken);
     const folder = resolveFolder ? await resolveFolder(find) : await find();
 

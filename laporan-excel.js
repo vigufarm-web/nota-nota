@@ -52,13 +52,33 @@ export function buatLembarLaporan(requests, { title, description, single = false
   ];
   const hasDetails = detail.length > 3;
   if (!hasDetails) detail.push([S.catatan("Belum ada nota untuk pengajuan dalam laporan ini.")]);
-  return [
+  const sheets = [
     { nama: single ? "Ringkasan pengajuan" : "Rekap pengajuan", baris: summary, merges: ["A1:M1", "A2:M2"],
       bekukan: 6, filter: `A6:M${summary.length}`, lebar: [23, 21, 36, 23, 20, 21, 23, 23, 14, 21, 23, 26, 48] },
     { nama: "Detail nota", baris: detail, merges: ["A1:I1", "A2:I2"], bekukan: 3,
       filter: hasDetails ? `A3:I${detail.length}` : null,
       lebar: [23, 36, 20, 17, 44, 20, 22, 24, 21] },
   ];
+  const petty = requests.filter(request => request.kind === "petty");
+  if (petty.length) {
+    const journal = [
+      [S.judul("Mutasi kas petty cash")],
+      [S.sub(description)],
+      ["Kode pengajuan", "Keperluan", "Tanggal", "Uraian", "Kas masuk (Rp)", "Kas keluar (Rp)", "Saldo (Rp)",
+        "Dicatat oleh"].map(S.kepala),
+      ...petty.flatMap(request => request.cashEntries.map(item => [
+        S.teks(request.code), S.teks(request.title), tanggalExcel(item.date), S.teks(item.description),
+        uangExcel(item.incoming), uangExcel(item.outgoing), uangExcel(item.balance), S.teks(item.recordedBy),
+      ])),
+    ];
+    const hasEntries = journal.length > 3;
+    if (!hasEntries) journal.push([S.catatan("Belum ada mutasi kas pada pengajuan petty cash ini.")]);
+    sheets.push({
+      nama: "Mutasi kas", baris: journal, merges: ["A1:H1", "A2:H2"], bekukan: 3,
+      filter: hasEntries ? `A3:H${journal.length}` : null, lebar: [23, 35, 17, 44, 23, 23, 23, 24],
+    });
+  }
+  return sheets;
 }
 
 export function unduhLaporanExcel(filename, requests, options) {

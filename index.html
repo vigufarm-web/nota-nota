@@ -5,10 +5,10 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="color-scheme" content="light">
   <title>Dana Kebun</title>
-  <link rel="stylesheet" href="app.css?v=20261216-layout">
+  <link rel="stylesheet" href="app.css?v=20261216-kas">
   <script src="drive-config.js" defer></script>
-  <script src="drive.js?v=20261216-admin" defer></script>
-  <script src="app.js?v=20261216-layout" defer></script>
+  <script src="drive.js?v=20261216-kas" defer></script>
+  <script src="app.js?v=20261216-kas" defer></script>
 </head>
 <body>
   <header class="top">
@@ -55,6 +55,7 @@
       <div class="metric metric-paid"><span>Total dana dicairkan</span><strong id="paid">Rp0</strong></div>
       <div class="metric metric-missing"><span>Pencairan tanpa nota</span><strong id="missing">0</strong></div>
     </section>
+    <p id="editor-save-notice" class="drive-info" hidden>Untuk menyimpan atau merevisi nota, minta OJORA mengaktifkan Mode simpan di tab ini.</p>
     <div class="workspace-grid">
       <section class="panel request-panel" aria-labelledby="list-title">
         <div class="list-head">
@@ -76,7 +77,7 @@
         </table></div>
         <p id="empty" class="empty">Belum ada pengajuan.</p>
       </section>
-      <aside class="panel settings-panel" aria-labelledby="settings-title">
+      <aside class="panel settings-panel" id="settings-panel" aria-labelledby="settings-title" hidden>
         <h2 id="settings-title">Pengaturan</h2>
         <details class="settings" id="drive-settings">
           <summary>Folder induk Google Drive <span id="drive-settings-status" class="connection-status"></span></summary>
@@ -115,6 +116,9 @@
         <label>Divisi<input name="unit" required maxlength="80"></label>
         <label>Tanggal pengajuan<input name="date" type="date" required></label>
         <label>Nominal (Rp)<input name="amount" type="number" min="1" max="999999999999" step="1" inputmode="numeric" required></label>
+        <label>Jenis pengajuan
+          <select name="kind"><option value="regular">Umum</option><option value="petty">Petty cash</option></select>
+        </label>
         <label class="wide">Rincian<textarea name="notes" rows="3" maxlength="2000"></textarea></label>
       </div>
       <p class="error message" role="status"></p>
@@ -129,10 +133,26 @@
     <p id="detail-notes" class="request-notes"></p>
     <div id="transitions" class="transitions"></div>
     <div id="cash-summary" class="cash-summary" aria-label="Ringkasan petty cash">
-      <div><span>Dana pengajuan</span><strong id="cash-amount"></strong></div>
+      <div><span id="cash-amount-label">Dana pengajuan</span><strong id="cash-amount"></strong></div>
       <div><span>Total nota</span><strong id="cash-spent"></strong></div>
       <div id="cash-balance-box"><span id="cash-balance-label">Sisa dana</span><strong id="cash-balance"></strong></div>
     </div>
+    <section class="receipts" id="petty-ledger" aria-labelledby="petty-ledger-title" hidden>
+      <div class="receipt-head">
+        <h3 id="petty-ledger-title">Buku kas petty cash</h3>
+        <div class="receipt-actions"><button id="new-cash-in" type="button" hidden>＋ Dana masuk</button></div>
+      </div>
+      <details class="cash-ledger">
+        <summary>Lihat mutasi kas</summary>
+        <div class="table-wrap">
+          <table aria-label="Mutasi kas">
+            <thead><tr><th scope="col">Tanggal</th><th scope="col">Uraian</th><th scope="col">Masuk</th><th scope="col">Keluar</th><th scope="col">Saldo</th></tr></thead>
+            <tbody id="cash-entries"></tbody>
+          </table>
+        </div>
+        <p id="cash-empty" class="message">Belum ada mutasi kas.</p>
+      </details>
+    </section>
     <section class="receipts" aria-labelledby="receipt-title">
       <div class="receipt-head">
         <div class="receipt-heading"><h3 id="receipt-title">Rincian nota</h3><span id="receipt-count" class="receipt-count"></span></div>
@@ -153,7 +173,10 @@
             <label>Nominal (Rp)<input name="amount" type="number" min="1" max="999999999999" step="1" inputmode="numeric" required></label>
             <label class="wide">File nota <small>PDF, JPG, atau PNG. Maksimal 100 MiB per file.</small><input name="file" id="drive-file" type="file" accept="application/pdf,image/jpeg,image/png,.pdf,.jpg,.jpeg,.png" required></label>
           </div>
-          <button id="drive-upload" class="primary" type="submit">Simpan nota ke Drive</button>
+          <div class="receipt-actions">
+            <button id="drive-upload" class="primary" type="submit">Simpan nota ke Drive</button>
+            <button id="receipt-connect" type="button" hidden>Hubungkan Google Drive</button>
+          </div>
         </fieldset>
         <progress id="upload-progress" max="1" value="0" hidden aria-label="Kemajuan unggah nota"></progress>
       </form>
@@ -161,6 +184,19 @@
       <ul id="receipt-list" class="receipt-list"></ul>
       <p id="receipt-empty">Belum ada nota.</p>
     </section>
+  </dialog>
+
+  <dialog id="cash-in-dialog" aria-labelledby="cash-in-title">
+    <form id="cash-in-form">
+      <header class="dialog-head"><h2 id="cash-in-title">Catat dana masuk</h2><button type="button" class="close" data-close aria-label="Tutup">×</button></header>
+      <div class="fields">
+        <label class="wide">Uraian dana masuk<input name="description" required maxlength="100" placeholder="Contoh: Tambahan kas operasional"></label>
+        <label>Tanggal masuk<input name="date" type="date" required></label>
+        <label>Nominal (Rp)<input name="amount" type="number" min="1" max="999999999999" step="1" inputmode="numeric" required></label>
+      </div>
+      <p class="error message" role="status"></p>
+      <footer class="dialog-foot"><button type="button" data-close>Batal</button><button type="submit" class="primary">Simpan dana masuk</button></footer>
+    </form>
   </dialog>
 
   <dialog id="receipt-edit-dialog" aria-labelledby="receipt-edit-title">

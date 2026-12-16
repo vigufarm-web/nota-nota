@@ -123,7 +123,7 @@ export function connectWorkspace() {
   }
 
   function requireOwner(actor) {
-    if (actor.role !== "owner") throw new Error("Tindakan ini hanya tersedia untuk admin utama.");
+    if (actor?.role !== "owner") throw new Error("Tindakan ini hanya tersedia untuk admin utama.");
   }
 
   async function resolveReceiptFolder(requestId, root, findFolder) {
@@ -193,6 +193,7 @@ export function connectWorkspace() {
     refresh, resolveReceiptFolder,
     hasToken: () => Boolean(token),
     async setToken(value) {
+      requireOwner(member);
       const next = value.trim();
       if (next && !next.startsWith("github_pat_")) throw new Error("Gunakan fine-grained token GitHub untuk repositori Nota.");
       if (next) await readEnvelope(next);
@@ -214,12 +215,35 @@ export function connectWorkspace() {
       if (document.records.some(item => item.id === data.id)) return false;
       document.records.push({ ...data, receipts: [] });
     }),
-    setStage: (id, from, stage) => mutate((document, actor) => {
+    setStage: (id, from, stage, today) => mutate((document, actor) => {
       requireOwner(actor);
       const record = findRequest(document, id);
       if (record.stage !== from) throw new Error("Status pengajuan sudah berubah. Buka ulang rincian pengajuan.");
       if (stage === "closed" && !record.receipts.length) throw new Error("Tambahkan minimal satu nota sebelum menyelesaikan pengajuan.");
+      if (from === "approved" && stage === "paid") record.paidOn = today;
       record.stage = stage;
+    }),
+    markPetty: id => mutate((document, actor) => {
+      requireOwner(actor);
+      const record = findRequest(document, id);
+      if (record.kind) return false;
+      record.kind = "petty";
+    }),
+    addCashIn: (id, entry) => mutate((document, actor) => {
+      requireOwner(actor);
+      const record = findRequest(document, id);
+      if (record.kind !== "petty" || record.stage !== "paid") {
+        throw new Error("Dana masuk hanya dapat dicatat pada petty cash yang masih terbuka dan sudah dicairkan.");
+      }
+      record.cashIns ??= [];
+      if (record.cashIns.some(item => item.id === entry.id)) return false;
+      const total = record.cashIns.reduce((sum, item) => sum + item.amount, record.amount);
+      if (!Number.isSafeInteger(entry.amount) || entry.amount <= 0 || entry.amount > 999999999999 ||
+          !Number.isSafeInteger(total + entry.amount) || !entry.description ||
+          !/^\d{4}-\d{2}-\d{2}$/.test(entry.date)) {
+        throw new Error("Periksa uraian, tanggal, dan nominal dana masuk.");
+      }
+      record.cashIns.push({ ...entry, recordedBy: actor.name });
     }),
     addReceipt: (id, requestId, details, rootUrl) => mutate((document, actor) => {
       const record = findRequest(document, requestId);

@@ -16,9 +16,11 @@ const dateParts = new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Jakarta", y
 const requestDialog = get("request-dialog");
 const detailDialog = get("detail-dialog");
 const receiptEditDialog = get("receipt-edit-dialog");
+const cashInDialog = get("cash-in-dialog");
 const requestForm = get("request-form");
 const receiptForm = get("receipt-form");
 const receiptEditForm = get("receipt-edit-form");
+const cashInForm = get("cash-in-form");
 const settingsForm = get("drive-settings-form");
 const signInForm = get("sign-in-form");
 const saveSettingsForm = get("save-settings-form");
@@ -56,9 +58,9 @@ function settingsMessage(text, isError = false) {
 }
 
 function renderSettings() {
-  settingsForm.elements.folder.value = driveRoot?.url ?? (account?.role === "owner" ? localDriveLink() : "");
-  settingsForm.elements.folder.readOnly = account?.role !== "owner";
-  get("drive-connect").disabled = !dataReady || !driveAvailable || (account?.role !== "owner" && !driveRoot);
+  if (account?.role !== "owner") return;
+  settingsForm.elements.folder.value = driveRoot?.url ?? localDriveLink();
+  get("drive-connect").disabled = !dataReady || !driveAvailable;
   get("drive-connect").textContent = "Hubungkan folder";
   const status = get("drive-settings-status");
   status.textContent = driveRoot?.name || (driveRoot ? "Tautan tersimpan" : "Belum dipilih");
@@ -71,6 +73,7 @@ function renderSaveStatus() {
   status.textContent = canSave ? "Token terpasang" : "Perlu token untuk menyimpan";
   status.classList.toggle("is-ready", canSave);
   get("new-request").disabled = !dataReady || !canSave;
+  get("editor-save-notice").hidden = account?.role !== "editor" || canSave;
 }
 
 function renderEditorAccess(editors) {
@@ -111,7 +114,7 @@ function showAccount(member) {
   if (member?.uid && account?.uid === member.uid && account.role === member.role) return;
   stopData();
   stopEditors();
-  for (const dialog of [requestDialog, detailDialog, receiptEditDialog]) dialog.close();
+  for (const dialog of [requestDialog, detailDialog, receiptEditDialog, cashInDialog]) dialog.close();
   records = [];
   driveRoot = null;
   dataReady = false;
@@ -122,7 +125,8 @@ function showAccount(member) {
   get("account-name").textContent = account?.name ?? "";
   get("account-role").textContent = account ? (account.role === "owner" ? "Admin utama" : "Editor nota") : "";
   get("new-request").hidden = account?.role !== "owner";
-  get("admin-settings").hidden = account?.role !== "owner";
+  get("settings-panel").hidden = account?.role !== "owner";
+  get("editor-save-notice").hidden = true;
   if (!account) {
     signInForm.querySelector("button").disabled = false;
     showSignInMessage(member?.denied ? "Akun ini belum diberi akses oleh admin utama." : "", Boolean(member?.denied));
@@ -186,7 +190,7 @@ function filteredRequests() {
 function renderList() {
   const paid = records.filter(isDisbursed);
   get("pending").textContent = records.filter(r => r.stage === "submitted").length;
-  get("paid").textContent = money.format(paid.reduce((total, r) => total + r.amount, 0));
+  get("paid").textContent = money.format(paid.reduce((total, r) => total + disbursedTotal(r), 0));
   get("missing").textContent = paid.filter(isMissingReceipt).length;
   const filtered = filteredRequests();
   get("list-count").textContent = dataReady ? `${filtered.length} pengajuan` : "";
@@ -197,7 +201,7 @@ function renderList() {
   for (const r of filtered) {
     const line = body.insertRow();
     const first = line.insertCell();
-    first.append(element("strong", r.title), element("small", r.code));
+    first.append(element("strong", r.title), element("small", r.kind === "petty" ? `${r.code} · Petty cash` : r.code));
     line.insertCell().textContent = dateFormat.format(new Date(r.date + "T00:00:00Z"));
     const personCell = line.insertCell();
     personCell.append(element("span", r.person), element("small", r.unit));
@@ -206,7 +210,7 @@ function renderList() {
     const receiptCell = line.insertCell();
     if (isMissingReceipt(r)) receiptCell.append(element("span", "Belum ada nota", "badge missing-receipt"));
     else receiptCell.textContent = `${r.receipts.length} nota`;
-    const open = element("button", "Buka");
+    const open = element("button", account?.role === "editor" ? "Buka nota" : "Buka");
     open.type = "button";
     open.setAttribute("aria-label", `Buka ${r.title}`);
     open.addEventListener("click", () => showDetails(r.id));
@@ -225,7 +229,58 @@ function detailMessage(text, isError = false) {
 function receiptTotals(request) {
   const entered = request.receipts.filter(item => Number.isSafeInteger(item.amount) && item.amount > 0);
   const spent = entered.reduce((total, item) => total + item.amount, 0);
-  return { spent, remaining: request.amount - spent, unpriced: request.receipts.length - entered.length };
+  const available = request.kind === "petty" ? disbursedTotal(request) : request.amount;
+  return { available, spent, remaining: available - spent, unpriced: request.receipts.length - entered.length };
+}
+
+function disbursedTotal(request) {
+  if (!isDisbursed(request)) return 0;
+  return (request.cashIns ?? []).reduce((total, item) => total + item.amount, request.amount);
+}
+
+function cashEntries(request) {
+  const entries = [
+    ...(request.cashIns ?? []).map(item => ({
+      date: item.date, description: item.description, incoming: item.amount, recordedBy: item.recordedBy, createdAt: item.createdAt,
+    })),
+    ...request.receipts.map(item => ({
+      date: item.date, description: item.name,
+      outgoing: Number.isSafeInteger(item.amount) && item.amount > 0 ? item.amount : null,
+      recordedBy: item.uploadedBy, createdAt: item.createdAt,
+    })),
+  ];
+  entries.sort((a, b) => (a.date ?? "9999").localeCompare(b.date ?? "9999") ||
+    (a.createdAt ?? "").localeCompare(b.createdAt ?? ""));
+  if (isDisbursed(request)) entries.unshift({
+    date: request.paidOn, description: "Pencairan awal", incoming: request.amount,
+  });
+  let balance = 0;
+  return entries.map(item => {
+    balance += (item.incoming ?? 0) - (item.outgoing ?? 0);
+    return { ...item, balance };
+  });
+}
+
+function renderPettyLedger(request) {
+  const petty = request.kind === "petty";
+  get("petty-ledger").hidden = !petty;
+  if (!petty) return;
+  get("new-cash-in").hidden = account?.role !== "owner" || request.stage !== "paid";
+  get("new-cash-in").disabled = !dataReady || !workspace.hasToken() || uploading;
+  const list = get("cash-entries");
+  const entries = cashEntries(request);
+  get("cash-empty").hidden = Boolean(entries.length);
+  list.replaceChildren();
+  for (const item of entries) {
+    const row = list.insertRow();
+    row.insertCell().textContent = item.date ? dateFormat.format(new Date(item.date + "T00:00:00Z")) : "—";
+    const label = row.insertCell();
+    label.textContent = item.description;
+    if (item.recordedBy) label.append(element("small", item.recordedBy));
+    row.insertCell().textContent = item.incoming ? money.format(item.incoming) : "—";
+    row.insertCell().textContent = item.outgoing ? money.format(item.outgoing) : "—";
+    row.insertCell().textContent = money.format(item.balance);
+  }
 }
 
 function receiptDriveUrl(item) {
@@ -248,8 +303,9 @@ function exportData(request) {
   return {
     ...request,
     status: stages[request.stage][0],
-    disbursed: isDisbursed(request) ? request.amount : 0,
+    disbursed: disbursedTotal(request),
     ...totals, missingReceipt, receiptStatus,
+    cashEntries: request.kind === "petty" ? cashEntries(request) : [],
     receipts: request.receipts.map(item => ({ ...item, driveUrl: receiptDriveUrl(item) })),
   };
 }
@@ -260,7 +316,7 @@ async function exportExcel(button, requests, filename, options, message) {
   button.disabled = true;
   try {
     const data = requests.map(exportData);
-    const { unduhLaporanExcel } = await import("./laporan-excel.js?v=20261216-excel");
+    const { unduhLaporanExcel } = await import("./laporan-excel.js?v=20261216-kas");
     await unduhLaporanExcel(filename, data, options);
     message("Berkas Excel diunduh.");
   } catch (error) {
@@ -278,6 +334,7 @@ function showDetails(id) {
     resetReceiptForm();
     get("upload-progress").hidden = true;
     detailMessage("");
+    get("petty-ledger").querySelector("details").open = false;
   }
   selectedId = id;
   const request = records.find(r => r.id === id);
@@ -310,7 +367,7 @@ function showDetails(id) {
       try {
         const closingReceipt = next === "closed" ? request.receipts[0]?.id : null;
         if (next === "closed" && !closingReceipt) throw new Error("Tambahkan minimal satu nota sebelum menyelesaikan pengajuan.");
-        await workspace.setStage(id, request.stage, next);
+        await workspace.setStage(id, request.stage, next, dateParts.format(new Date()));
         detailMessage("Status pengajuan diperbarui.");
       } catch (error) {
         detailMessage(workspaceError(error), true);
@@ -320,6 +377,25 @@ function showDetails(id) {
     });
     transitions.append(button);
   }
+  if (account?.role === "owner" && !request.kind) {
+    const button = element("button", "Jadikan petty cash");
+    button.type = "button";
+    button.disabled = !workspace.hasToken();
+    button.addEventListener("click", async () => {
+      if (uploading || !dataReady) return;
+      button.disabled = true;
+      try {
+        await workspace.markPetty(id);
+        detailMessage("Buku kas petty cash sudah aktif.");
+      } catch (error) {
+        detailMessage(workspaceError(error), true);
+      } finally {
+        button.disabled = false;
+      }
+    });
+    transitions.append(button);
+  }
+  renderPettyLedger(request);
   renderReceipts(request);
   if (!detailDialog.open) detailDialog.showModal();
 }
@@ -341,8 +417,9 @@ function showReceiptEditor(item) {
 
 function renderReceipts(request) {
   const receipts = request.receipts;
-  const { spent, remaining, unpriced } = receiptTotals(request);
-  get("cash-amount").textContent = money.format(request.amount);
+  const { available, spent, remaining, unpriced } = receiptTotals(request);
+  get("cash-amount-label").textContent = request.kind === "petty" ? "Total kas masuk" : "Dana pengajuan";
+  get("cash-amount").textContent = money.format(available);
   get("cash-spent").textContent = money.format(spent);
   get("cash-balance-label").textContent = remaining < 0 ? "Melebihi dana" : "Sisa dana";
   get("cash-balance").textContent = money.format(Math.abs(remaining));
@@ -385,13 +462,16 @@ function renderReceipts(request) {
   toggle.setAttribute("aria-expanded", String(acceptsNotes && receiptFormOpen));
   const hasToken = workspace.hasToken();
   get("drive-upload").disabled = uploading || !dataReady || !driveAvailable || !driveRoot || !hasToken;
+  get("receipt-connect").hidden = account?.role !== "editor" || !driveAvailable || !driveRoot || !hasToken;
   get("receipt-admin").textContent = account ? `Diinput oleh ${account.name}` : "";
   const driveInfo = get("drive-info");
   driveInfo.hidden = receiptForm.hidden || (driveAvailable && Boolean(driveRoot) && hasToken);
-  if (!driveRoot) driveInfo.textContent = "Simpan satu tautan folder induk melalui pengaturan Google Drive.";
+  if (!hasToken) driveInfo.textContent = account?.role === "editor" ?
+    "Minta OJORA mengaktifkan Mode simpan di tab ini sebelum menambah atau merevisi nota." :
+    "Pasang token melalui Mode simpan sebelum menambah nota.";
+  else if (!driveRoot) driveInfo.textContent = "OJORA perlu menetapkan folder induk Google Drive sebelum nota dapat diunggah.";
   else if (!drive.configured) driveInfo.textContent = "Tautan tersimpan. Unggah aktif setelah ID klien Google dikonfigurasi.";
   else if (!driveAvailable) driveInfo.textContent = "Buka aplikasi dari alamat HTTPS atau localhost yang terdaftar untuk mengunggah.";
-  else driveInfo.textContent = "Pasang token simpan melalui Mode simpan sebelum menambah nota.";
 }
 
 function receiptValues(form) {
@@ -407,7 +487,7 @@ function receiptValues(form) {
   return { name, date, amount };
 }
 
-for (const dialog of [requestDialog, detailDialog, receiptEditDialog]) {
+for (const dialog of [requestDialog, detailDialog, receiptEditDialog, cashInDialog]) {
   dialog.querySelectorAll("[data-close]").forEach(button => button.addEventListener("click", () => {
     if (!uploading) dialog.close();
   }));
@@ -473,6 +553,7 @@ get("refresh-data").addEventListener("click", async event => {
 });
 saveSettingsForm.addEventListener("submit", async event => {
   event.preventDefault();
+  if (account?.role !== "owner") return;
   const button = saveSettingsForm.querySelector('button[type="submit"]');
   const message = get("save-settings-message");
   button.disabled = true;
@@ -491,12 +572,11 @@ saveSettingsForm.addEventListener("submit", async event => {
 });
 settingsForm.addEventListener("submit", async event => {
   event.preventDefault();
-  if (!account || !dataReady || !driveAvailable) return;
+  if (account?.role !== "owner" || !dataReady || !driveAvailable) return;
   const button = get("drive-connect");
   try {
-    const root = account.role === "owner" ? window.parseDanaDriveFolder(settingsForm.elements.folder.value) : driveRoot;
-    if (!root) return;
-    const savingRoot = account.role === "owner" && root.url !== driveRoot?.url;
+    const root = window.parseDanaDriveFolder(settingsForm.elements.folder.value);
+    const savingRoot = root.url !== driveRoot?.url;
     if (savingRoot && !workspace.hasToken()) throw new Error("Pasang token simpan GitHub untuk mengganti folder induk.");
     button.disabled = true;
     settingsMessage("Memeriksa akses folder induk.");
@@ -513,11 +593,61 @@ settingsForm.addEventListener("submit", async event => {
     renderSettings();
   }
 });
+get("receipt-connect").addEventListener("click", async event => {
+  if (account?.role !== "editor" || !driveAvailable || !driveRoot || !workspace.hasToken() || uploading) return;
+  const button = event.currentTarget;
+  button.disabled = true;
+  try {
+    await drive.connect(driveRoot);
+    if (detailDialog.open) detailMessage("Google Drive terhubung. Nota siap diunggah.");
+  } catch (error) {
+    if (detailDialog.open) detailMessage(workspaceError(error), true);
+  } finally {
+    button.disabled = false;
+  }
+});
 get("toggle-receipt-form").addEventListener("click", () => {
   if (uploading) return;
   receiptFormOpen = !receiptFormOpen;
   showDetails(selectedId);
   if (receiptFormOpen) receiptForm.elements.name.focus();
+});
+
+get("new-cash-in").addEventListener("click", () => {
+  if (account?.role !== "owner" || !dataReady || !workspace.hasToken() || uploading) return;
+  cashInForm.reset();
+  cashInForm.elements.date.value = dateParts.format(new Date());
+  cashInForm.querySelector(".message").textContent = "";
+  cashInDialog.showModal();
+});
+
+cashInForm.addEventListener("submit", async event => {
+  event.preventDefault();
+  if (account?.role !== "owner" || !dataReady || !workspace.hasToken()) return;
+  const submit = cashInForm.querySelector('[type="submit"]');
+  if (submit.disabled) return;
+  const message = cashInForm.querySelector(".message");
+  const input = new FormData(cashInForm);
+  const requestId = selectedId;
+  submit.disabled = true;
+  try {
+    await workspace.addCashIn(requestId, {
+      id: crypto.randomUUID(),
+      description: String(input.get("description")).trim(),
+      date: String(input.get("date")),
+      amount: Number(input.get("amount")),
+      createdAt: new Date().toISOString(),
+    });
+    cashInDialog.close();
+    if (detailDialog.open && selectedId === requestId) {
+      get("petty-ledger").querySelector("details").open = true;
+      detailMessage("Dana masuk tercatat. Saldo petty cash diperbarui.");
+    }
+  } catch (error) {
+    message.textContent = workspaceError(error);
+  } finally {
+    submit.disabled = false;
+  }
 });
 
 get("new-request").addEventListener("click", () => {
@@ -531,7 +661,7 @@ get("new-request").addEventListener("click", () => {
 requestForm.addEventListener("submit", async event => {
   event.preventDefault();
   if (account?.role !== "owner" || !dataReady) return;
-  const { title, person, unit, date, amount, notes } = Object.fromEntries(new FormData(requestForm));
+  const { title, person, unit, date, amount, notes, kind } = Object.fromEntries(new FormData(requestForm));
   const errorBox = requestForm.querySelector(".message");
   if (![title, person, unit].every(s => s.trim())) {
     errorBox.textContent = "Isi keperluan, pemohon, dan divisi.";
@@ -549,7 +679,7 @@ requestForm.addEventListener("submit", async event => {
   try {
     await workspace.addRequest({
       id, code, title: title.trim(), person: person.trim(), unit: unit.trim(), date,
-      amount: Number(amount), notes: notes.trim(), stage: "submitted", created: Date.now(),
+      amount: Number(amount), notes: notes.trim(), kind, stage: "submitted", created: Date.now(),
     });
     requestDialog.close();
     get("notice").textContent = `Pengajuan ${code} tersimpan.`;
@@ -616,7 +746,7 @@ receiptForm.addEventListener("submit", async event => {
 
 async function start() {
   try {
-    const { connectWorkspace } = await import("./workspace.js?v=20261216-admin");
+    const { connectWorkspace } = await import("./workspace.js?v=20261216-kas");
     workspace = connectWorkspace();
     workspace.watchMember(showAccount);
   } catch (error) {

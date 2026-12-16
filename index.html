@@ -5,86 +5,104 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="color-scheme" content="light">
   <title>Dana Kebun</title>
-  <link rel="stylesheet" href="app.css?v=20261216-excel">
+  <link rel="stylesheet" href="app.css?v=20261216-layout">
   <script src="drive-config.js" defer></script>
   <script src="drive.js?v=20261216-admin" defer></script>
-  <script src="app.js?v=20261216-excel" defer></script>
+  <script src="app.js?v=20261216-layout" defer></script>
 </head>
 <body>
   <header class="top">
     <div class="wrap top-content">
-      <div><strong>Dana Kebun</strong><span class="top-caption">Operasional kebun</span></div>
+      <div class="brand"><span class="brand-mark" aria-hidden="true"></span><strong>Dana Kebun</strong></div>
       <div class="account" id="account-bar" hidden>
-        <span class="local" id="account-name"></span>
+        <div class="account-identity">
+          <strong id="account-name"></strong>
+          <small id="account-role"></small>
+        </div>
         <button id="sign-out" type="button">Keluar</button>
       </div>
     </div>
   </header>
   <main class="wrap" id="sign-in">
     <section class="panel sign-in-panel" aria-labelledby="sign-in-title">
-      <h1 id="sign-in-title">Masuk ke Dana Kebun</h1>
-      <form id="sign-in-form">
-        <label>Kunci data<input name="dataKey" type="password" autocomplete="off" required></label>
-        <label>Username<input name="username" autocomplete="username" autocapitalize="off" required maxlength="32"></label>
-        <label>Kata sandi<input name="password" type="password" autocomplete="current-password" required></label>
-        <button class="primary" type="submit" disabled>Masuk</button>
-      </form>
-      <p id="sign-in-message" class="message" role="status">Menyiapkan login.</p>
+      <div class="sign-in-intro">
+        <span class="sign-in-illustration" aria-hidden="true"></span>
+        <p>Dana operasional dan nota kebun.</p>
+      </div>
+      <div class="sign-in-content">
+        <h1 id="sign-in-title">Masuk ke Dana Kebun</h1>
+        <p>Gunakan kunci data dan akun Nota Anda.</p>
+        <form id="sign-in-form">
+          <label>Kunci data<input name="dataKey" type="password" autocomplete="off" required></label>
+          <label>Username<input name="username" autocomplete="username" autocapitalize="off" required maxlength="32"></label>
+          <label>Kata sandi<input name="password" type="password" autocomplete="current-password" required></label>
+          <button class="primary" type="submit" disabled>Masuk</button>
+        </form>
+        <p id="sign-in-message" class="message" role="status">Menyiapkan login.</p>
+      </div>
     </section>
   </main>
   <main class="wrap" id="workspace" hidden>
     <div class="intro">
       <div><h1>Permintaan Dana</h1><p>Catat pengajuan, pencairan, dan nota pengeluaran.</p></div>
-      <div class="account">
+      <div class="intro-actions">
         <button id="refresh-data" type="button">Muat ulang data</button>
         <button id="new-request" class="primary" type="button">＋ Pengajuan baru</button>
       </div>
     </div>
     <section class="metrics" aria-label="Ringkasan">
-      <div><span>Menunggu persetujuan</span><strong id="pending">0</strong></div>
-      <div><span>Total dana dicairkan</span><strong id="paid">Rp0</strong></div>
-      <div><span>Pencairan tanpa nota</span><strong id="missing">0</strong></div>
+      <div class="metric metric-pending"><span>Menunggu persetujuan</span><strong id="pending">0</strong></div>
+      <div class="metric metric-paid"><span>Total dana dicairkan</span><strong id="paid">Rp0</strong></div>
+      <div class="metric metric-missing"><span>Pencairan tanpa nota</span><strong id="missing">0</strong></div>
     </section>
-    <details class="settings panel" id="drive-settings">
-      <summary>Folder induk Google Drive <span id="drive-settings-status" class="receipt-count"></span></summary>
-      <form id="drive-settings-form">
-        <label>Tautan folder induk
-          <input name="folder" type="url" required placeholder="https://drive.google.com/drive/folders/…">
-        </label>
-        <button id="drive-connect" type="submit">Simpan folder</button>
-      </form>
-      <p id="drive-settings-message" class="message" role="status">Semua subfolder pengajuan baru dibuat di dalam folder ini.</p>
-    </details>
-    <details class="settings panel" id="save-settings">
-      <summary>Mode simpan <span id="save-status" class="receipt-count"></span></summary>
-      <form id="save-settings-form">
-        <label>Token simpan GitHub<input name="token" type="password" autocomplete="off" placeholder="Fine-grained token untuk repo nota-nota"></label>
-        <button type="submit">Pasang token simpan</button>
-      </form>
-      <p id="save-settings-message" class="message" role="status">Token berlaku di tab ini. Kosongkan kolom dan simpan untuk melepas token.</p>
-    </details>
-    <details class="settings panel" id="admin-settings">
-      <summary>Akses admin nota</summary>
-      <ul class="receipt-list" id="admin-list"></ul>
-      <p id="admin-settings-message" class="message" role="status"></p>
-    </details>
-    <section class="panel" aria-labelledby="list-title">
-      <div class="list-head">
-        <h2 id="list-title">Daftar pengajuan</h2>
+    <div class="workspace-grid">
+      <section class="panel request-panel" aria-labelledby="list-title">
+        <div class="list-head">
+          <div>
+            <h2 id="list-title">Daftar pengajuan</h2>
+            <p id="list-count" class="list-count"></p>
+          </div>
+          <button id="download-recap" type="button" disabled>Unduh Rekap Excel</button>
+        </div>
         <div class="filters">
           <label class="sr-only" for="search">Cari pengajuan</label>
-          <input id="search" type="search" placeholder="Cari nama, keperluan, atau divisi">
+          <div class="search-control"><input id="search" type="search" placeholder="Cari nama, keperluan, atau divisi"></div>
           <label class="sr-only" for="filter">Filter status</label>
           <select id="filter"><option value="">Semua status</option></select>
         </div>
-        <button id="download-recap" type="button" disabled>Unduh Rekap Excel</button>
-      </div>
-      <div class="table-wrap"><table>
-        <thead><tr><th scope="col">Pengajuan</th><th scope="col">Tanggal</th><th scope="col">Pemohon</th><th scope="col">Nominal</th><th scope="col">Status</th><th scope="col">Nota</th><th scope="col" aria-label="Tindakan"></th></tr></thead>
-        <tbody id="requests"></tbody>
-      </table></div>
-      <p id="empty" class="empty">Belum ada pengajuan.</p>
-    </section>
+        <div class="table-wrap"><table>
+          <thead><tr><th scope="col">Pengajuan</th><th scope="col">Tanggal</th><th scope="col">Pemohon</th><th scope="col">Nominal</th><th scope="col">Status</th><th scope="col">Nota</th><th scope="col" aria-label="Tindakan"></th></tr></thead>
+          <tbody id="requests"></tbody>
+        </table></div>
+        <p id="empty" class="empty">Belum ada pengajuan.</p>
+      </section>
+      <aside class="panel settings-panel" aria-labelledby="settings-title">
+        <h2 id="settings-title">Pengaturan</h2>
+        <details class="settings" id="drive-settings">
+          <summary>Folder induk Google Drive <span id="drive-settings-status" class="connection-status"></span></summary>
+          <form id="drive-settings-form">
+            <label>Tautan folder induk
+              <input name="folder" type="url" required placeholder="https://drive.google.com/drive/folders/…">
+            </label>
+            <button id="drive-connect" type="submit">Simpan folder</button>
+          </form>
+          <p id="drive-settings-message" class="message" role="status">Semua subfolder pengajuan baru dibuat di dalam folder ini.</p>
+        </details>
+        <details class="settings" id="save-settings">
+          <summary>Mode simpan <span id="save-status" class="connection-status"></span></summary>
+          <form id="save-settings-form">
+            <label>Token simpan GitHub<input name="token" type="password" autocomplete="off" placeholder="Fine-grained token untuk repo nota-nota"></label>
+            <button type="submit">Pasang token simpan</button>
+          </form>
+          <p id="save-settings-message" class="message" role="status">Token berlaku di tab ini. Kosongkan kolom dan simpan untuk melepas token.</p>
+        </details>
+        <details class="settings" id="admin-settings">
+          <summary>Akses admin nota</summary>
+          <ul class="receipt-list" id="admin-list"></ul>
+          <p id="admin-settings-message" class="message" role="status"></p>
+        </details>
+      </aside>
+    </div>
     <p id="notice" class="notice" role="status"></p>
   </main>
 
@@ -117,11 +135,12 @@
     </div>
     <section class="receipts" aria-labelledby="receipt-title">
       <div class="receipt-head">
-        <h3 id="receipt-title">Rincian nota</h3>
-        <div><span id="receipt-count" class="receipt-count"></span>
-          <button id="toggle-receipt-form" type="button" aria-expanded="false" aria-controls="receipt-form">＋ Tambah nota</button></div>
+        <div class="receipt-heading"><h3 id="receipt-title">Rincian nota</h3><span id="receipt-count" class="receipt-count"></span></div>
+        <div class="receipt-actions">
+          <button id="download-detail" type="button">Unduh Detail Excel</button>
+          <button class="primary" id="toggle-receipt-form" type="button" aria-expanded="false" aria-controls="receipt-form">＋ Tambah nota</button>
+        </div>
       </div>
-      <button id="download-detail" type="button" class="detail-export">Unduh Detail Excel</button>
       <p id="receipt-warning" class="receipt-warning" hidden></p>
       <p id="drive-info" class="drive-info" hidden></p>
       <form id="receipt-form" class="receipt-form" hidden>

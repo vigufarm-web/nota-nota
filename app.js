@@ -60,12 +60,16 @@ function renderSettings() {
   settingsForm.elements.folder.readOnly = account?.role !== "owner";
   get("drive-connect").disabled = !dataReady || !driveAvailable || (account?.role !== "owner" && !driveRoot);
   get("drive-connect").textContent = "Hubungkan folder";
-  get("drive-settings-status").textContent = driveRoot?.name || (driveRoot ? "Tautan tersimpan" : "Belum dipilih");
+  const status = get("drive-settings-status");
+  status.textContent = driveRoot?.name || (driveRoot ? "Tautan tersimpan" : "Belum dipilih");
+  status.classList.toggle("is-ready", Boolean(driveRoot));
 }
 
 function renderSaveStatus() {
   const canSave = workspace.hasToken();
-  get("save-status").textContent = canSave ? "Token terpasang" : "Perlu token untuk menyimpan";
+  const status = get("save-status");
+  status.textContent = canSave ? "Token terpasang" : "Perlu token untuk menyimpan";
+  status.classList.toggle("is-ready", canSave);
   get("new-request").disabled = !dataReady || !canSave;
 }
 
@@ -116,6 +120,7 @@ function showAccount(member) {
   get("workspace").hidden = !account;
   get("account-bar").hidden = !account;
   get("account-name").textContent = account?.name ?? "";
+  get("account-role").textContent = account ? (account.role === "owner" ? "Admin utama" : "Editor nota") : "";
   get("new-request").hidden = account?.role !== "owner";
   get("admin-settings").hidden = account?.role !== "owner";
   if (!account) {
@@ -184,6 +189,7 @@ function renderList() {
   get("paid").textContent = money.format(paid.reduce((total, r) => total + r.amount, 0));
   get("missing").textContent = paid.filter(isMissingReceipt).length;
   const filtered = filteredRequests();
+  get("list-count").textContent = dataReady ? `${filtered.length} pengajuan` : "";
   const exportButton = get("download-recap");
   exportButton.disabled = !dataReady || !filtered.length || exportButton.dataset.busy === "true";
   const body = get("requests");

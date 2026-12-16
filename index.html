@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>Dana Kebun</title>
+  <link rel="stylesheet" href="app.css">
+  <script src="drive-config.js" defer></script>
+  <script src="drive.js" defer></script>
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <header class="top">
+    <div class="wrap top-content">
+      <div><strong>Dana Kebun</strong><span class="top-caption">Operasional kebun</span></div>
+      <span class="local">Data tersimpan di browser ini</span>
+    </div>
+  </header>
+  <main class="wrap">
+    <div class="intro">
+      <div><h1>Permintaan Dana</h1><p>Catat pengajuan, pencairan, dan nota pengeluaran.</p></div>
+      <button id="new-request" class="primary" type="button">＋ Pengajuan baru</button>
+    </div>
+    <section class="metrics" aria-label="Ringkasan">
+      <div><span>Menunggu persetujuan</span><strong id="pending">0</strong></div>
+      <div><span>Total dana dicairkan</span><strong id="paid">Rp0</strong></div>
+      <div><span>Pencairan tanpa nota</span><strong id="missing">0</strong></div>
+    </section>
+    <details class="settings panel" id="drive-settings">
+      <summary>Folder induk Google Drive <span id="drive-settings-status" class="receipt-count"></span></summary>
+      <form id="drive-settings-form">
+        <label>Tautan folder induk
+          <input name="folder" type="url" required placeholder="https://drive.google.com/drive/folders/…">
+        </label>
+        <button id="drive-connect" type="submit">Simpan folder</button>
+      </form>
+      <p id="drive-settings-message" class="message" role="status">Semua subfolder pengajuan baru dibuat di dalam folder ini.</p>
+    </details>
+    <section class="panel" aria-labelledby="list-title">
+      <div class="list-head">
+        <h2 id="list-title">Daftar pengajuan</h2>
+        <div class="filters">
+          <label class="sr-only" for="search">Cari pengajuan</label>
+          <input id="search" type="search" placeholder="Cari nama, keperluan, atau divisi">
+          <label class="sr-only" for="filter">Filter status</label>
+          <select id="filter"><option value="">Semua status</option></select>
+        </div>
+      </div>
+      <div class="table-wrap"><table>
+        <thead><tr><th scope="col">Pengajuan</th><th scope="col">Tanggal</th><th scope="col">Pemohon</th><th scope="col">Nominal</th><th scope="col">Status</th><th scope="col">Nota</th><th scope="col" aria-label="Tindakan"></th></tr></thead>
+        <tbody id="requests"></tbody>
+      </table></div>
+      <p id="empty" class="empty">Belum ada pengajuan.</p>
+    </section>
+    <p id="notice" class="notice" role="status"></p>
+  </main>
+
+  <dialog id="request-dialog" aria-labelledby="request-title">
+    <form id="request-form">
+      <header class="dialog-head"><h2 id="request-title">Pengajuan baru</h2><button type="button" class="close" data-close aria-label="Tutup">×</button></header>
+      <div class="fields">
+        <label class="wide">Keperluan<input name="title" required maxlength="100" placeholder="Contoh: Pembelian pupuk"></label>
+        <label>Pemohon<input name="person" required maxlength="80"></label>
+        <label>Divisi<input name="unit" required maxlength="80"></label>
+        <label>Tanggal pengajuan<input name="date" type="date" required></label>
+        <label>Nominal (Rp)<input name="amount" type="number" min="1" max="999999999999" step="1" inputmode="numeric" required></label>
+        <label class="wide">Rincian<textarea name="notes" rows="3" maxlength="2000"></textarea></label>
+      </div>
+      <p class="error message" role="status"></p>
+      <footer class="dialog-foot"><button type="button" data-close>Batal</button><button type="submit" class="primary">Simpan pengajuan</button></footer>
+    </form>
+  </dialog>
+
+  <dialog id="detail-dialog" aria-labelledby="detail-title">
+    <header class="dialog-head"><h2 id="detail-title"></h2><button type="button" class="close" data-close aria-label="Tutup">×</button></header>
+    <div class="detail-status"><span id="detail-code"></span><span id="detail-stage" class="badge"></span></div>
+    <dl id="detail-facts" class="facts"></dl>
+    <p id="detail-notes" class="request-notes"></p>
+    <div id="transitions" class="transitions"></div>
+    <div id="cash-summary" class="cash-summary" aria-label="Ringkasan petty cash">
+      <div><span>Dana pengajuan</span><strong id="cash-amount"></strong></div>
+      <div><span>Total nota</span><strong id="cash-spent"></strong></div>
+      <div id="cash-balance-box"><span id="cash-balance-label">Sisa dana</span><strong id="cash-balance"></strong></div>
+    </div>
+    <section class="receipts" aria-labelledby="receipt-title">
+      <div class="receipt-head">
+        <h3 id="receipt-title">Rincian nota</h3>
+        <div><span id="receipt-count" class="receipt-count"></span>
+          <button id="toggle-receipt-form" type="button" aria-expanded="false" aria-controls="receipt-form">＋ Tambah nota</button></div>
+      </div>
+      <p id="receipt-warning" class="receipt-warning" hidden></p>
+      <p id="drive-info" class="drive-info" hidden></p>
+      <form id="receipt-form" class="receipt-form" hidden>
+        <fieldset id="receipt-fields">
+          <legend>Nota baru</legend>
+          <div class="receipt-fields">
+            <label class="wide">Uraian nota<input name="name" required maxlength="100" placeholder="Contoh: Pembelian pupuk"></label>
+            <label>Tanggal nota<input name="date" type="date" required></label>
+            <label>Nominal (Rp)<input name="amount" type="number" min="1" max="999999999999" step="1" inputmode="numeric" required></label>
+            <label class="wide">File nota <small>PDF, JPG, atau PNG. Maksimal 100 MiB per file.</small><input name="file" id="drive-file" type="file" accept="application/pdf,image/jpeg,image/png,.pdf,.jpg,.jpeg,.png" required></label>
+          </div>
+          <button id="drive-upload" class="primary" type="submit">Simpan nota ke Drive</button>
+        </fieldset>
+        <progress id="upload-progress" max="1" value="0" hidden aria-label="Kemajuan unggah nota"></progress>
+      </form>
+      <p id="detail-message" class="message" role="status"></p>
+      <ul id="receipt-list" class="receipt-list"></ul>
+      <p id="receipt-empty">Belum ada nota.</p>
+    </section>
+  </dialog>
+
+  <dialog id="receipt-edit-dialog" aria-labelledby="receipt-edit-title">
+    <form id="receipt-edit-form">
+      <header class="dialog-head"><h2 id="receipt-edit-title">Ubah rincian nota</h2><button type="button" class="close" data-close aria-label="Tutup">×</button></header>
+      <div class="fields">
+        <label class="wide">Uraian nota<input name="name" required maxlength="100"></label>
+        <label>Tanggal nota<input name="date" type="date" required></label>
+        <label>Nominal (Rp)<input name="amount" type="number" min="1" max="999999999999" step="1" required></label>
+      </div>
+      <p class="error message" role="status"></p>
+      <footer class="dialog-foot"><button type="button" data-close>Batal</button><button type="submit" class="primary">Simpan rincian</button></footer>
+    </form>
+  </dialog>
+</body>
+</html>

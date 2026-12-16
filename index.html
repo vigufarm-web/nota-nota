@@ -5,22 +5,40 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="color-scheme" content="light">
   <title>Dana Kebun</title>
-  <link rel="stylesheet" href="app.css">
+  <link rel="stylesheet" href="app.css?v=20261216-admin">
   <script src="drive-config.js" defer></script>
-  <script src="drive.js" defer></script>
-  <script src="app.js?v=20261216" defer></script>
+  <script src="drive.js?v=20261216-admin" defer></script>
+  <script src="app.js?v=20261216-admin" defer></script>
 </head>
 <body>
   <header class="top">
     <div class="wrap top-content">
       <div><strong>Dana Kebun</strong><span class="top-caption">Operasional kebun</span></div>
-      <span class="local">Data tersimpan di browser ini</span>
+      <div class="account" id="account-bar" hidden>
+        <span class="local" id="account-name"></span>
+        <button id="sign-out" type="button">Keluar</button>
+      </div>
     </div>
   </header>
-  <main class="wrap">
+  <main class="wrap" id="sign-in">
+    <section class="panel sign-in-panel" aria-labelledby="sign-in-title">
+      <h1 id="sign-in-title">Masuk ke Dana Kebun</h1>
+      <form id="sign-in-form">
+        <label>Kunci data<input name="dataKey" type="password" autocomplete="off" required></label>
+        <label>Username<input name="username" autocomplete="username" autocapitalize="off" required maxlength="32"></label>
+        <label>Kata sandi<input name="password" type="password" autocomplete="current-password" required></label>
+        <button class="primary" type="submit" disabled>Masuk</button>
+      </form>
+      <p id="sign-in-message" class="message" role="status">Menyiapkan login.</p>
+    </section>
+  </main>
+  <main class="wrap" id="workspace" hidden>
     <div class="intro">
       <div><h1>Permintaan Dana</h1><p>Catat pengajuan, pencairan, dan nota pengeluaran.</p></div>
-      <button id="new-request" class="primary" type="button">＋ Pengajuan baru</button>
+      <div class="account">
+        <button id="refresh-data" type="button">Muat ulang data</button>
+        <button id="new-request" class="primary" type="button">＋ Pengajuan baru</button>
+      </div>
     </div>
     <section class="metrics" aria-label="Ringkasan">
       <div><span>Menunggu persetujuan</span><strong id="pending">0</strong></div>
@@ -36,6 +54,19 @@
         <button id="drive-connect" type="submit">Simpan folder</button>
       </form>
       <p id="drive-settings-message" class="message" role="status">Semua subfolder pengajuan baru dibuat di dalam folder ini.</p>
+    </details>
+    <details class="settings panel" id="save-settings">
+      <summary>Mode simpan <span id="save-status" class="receipt-count"></span></summary>
+      <form id="save-settings-form">
+        <label>Token simpan GitHub<input name="token" type="password" autocomplete="off" placeholder="Fine-grained token untuk repo nota-nota"></label>
+        <button type="submit">Pasang token simpan</button>
+      </form>
+      <p id="save-settings-message" class="message" role="status">Token berlaku di tab ini. Kosongkan kolom dan simpan untuk melepas token.</p>
+    </details>
+    <details class="settings panel" id="admin-settings">
+      <summary>Akses admin nota</summary>
+      <ul class="receipt-list" id="admin-list"></ul>
+      <p id="admin-settings-message" class="message" role="status"></p>
     </details>
     <section class="panel" aria-labelledby="list-title">
       <div class="list-head">
@@ -96,6 +127,7 @@
           <legend>Nota baru</legend>
           <div class="receipt-fields">
             <label class="wide">Uraian nota<input name="name" required maxlength="100" placeholder="Contoh: Pembelian pupuk"></label>
+            <p id="receipt-admin" class="wide receipt-count"></p>
             <label>Tanggal nota<input name="date" type="date" required></label>
             <label>Nominal (Rp)<input name="amount" type="number" min="1" max="999999999999" step="1" inputmode="numeric" required></label>
             <label class="wide">File nota <small>PDF, JPG, atau PNG. Maksimal 100 MiB per file.</small><input name="file" id="drive-file" type="file" accept="application/pdf,image/jpeg,image/png,.pdf,.jpg,.jpeg,.png" required></label>

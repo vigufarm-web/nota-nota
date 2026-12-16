@@ -215,7 +215,7 @@ window.createDanaDrive = function createDanaDrive(rawClientId, { apiKey, project
     });
   }
 
-  async function upload(root, request, file, onProgress) {
+  async function upload(root, request, file, onProgress, resolveFolder) {
     if (!accepted.includes(file.type) || !file.size) throw new Error("Gunakan file PDF, JPG, atau PNG yang berisi data.");
     if (file.size > limit) throw new Error("Batas aplikasi 100 MiB per nota. Kompres file sebelum diunggah.");
     if (!/^[a-f0-9-]{36}$/i.test(request.id)) throw new Error("ID pengajuan tidak valid.");
@@ -226,7 +226,8 @@ window.createDanaDrive = function createDanaDrive(rawClientId, { apiKey, project
     if (session?.result) return session.result;
     const parent = await rootFolder(root, accessToken);
     if (!parent) throw new Error("Hubungkan kembali folder induk dari pengaturan Google Drive.");
-    const folder = await findFolder(root, parent, request, accessToken);
+    const find = () => findFolder(root, parent, request, accessToken);
+    const folder = resolveFolder ? await resolveFolder(find) : await find();
 
     if (session?.folder === folder) {
       const status = await put(session, accessToken, `bytes */${file.size}`, new Blob());

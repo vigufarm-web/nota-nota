@@ -1,7 +1,7 @@
 "use strict";
 
-const storageKey = "dana-kebun-v1";
 const folderStorageKey = "dana-kebun-drive-root";
+const missingReceiptFilter = "missing-receipts";
 const stages = {
   submitted: ["Diajukan", [["approved", "Tandai disetujui"], ["rejected", "Tandai ditolak"]]],
   approved: ["Disetujui", [["paid", "Tandai dicairkan"]]],
@@ -20,6 +20,8 @@ const requestForm = get("request-form");
 const receiptForm = get("receipt-form");
 const receiptEditForm = get("receipt-edit-form");
 const settingsForm = get("drive-settings-form");
+const signInForm = get("sign-in-form");
+const saveSettingsForm = get("save-settings-form");
 const configuredFolder = window.danaDriveFolderUrl?.trim();
 const drive = window.createDanaDrive(window.danaDriveClientId, {
   apiKey: window.danaDrivePickerKey, projectNumber: window.danaDriveProjectNumber,
@@ -27,21 +29,23 @@ const drive = window.createDanaDrive(window.danaDriveClientId, {
 const driveAvailable = drive.configured && location.protocol !== "file:";
 let selectedId = null;
 let selectedReceiptId = null;
+let selectedReceiptRevision = "";
 let receiptFormOpen = false;
 let uploading = false;
-let storageReadable = true;
-let records = readRecords();
-let driveRoot = readRoot();
+let records = [];
+let driveRoot = null;
+let account = null;
+let workspace = null;
+let dataReady = false;
+let stopData = () => {};
+let stopEditors = () => {};
 
-function readRoot() {
+function localDriveLink() {
   try {
     const saved = JSON.parse(localStorage.getItem(folderStorageKey) ?? "null");
-    const url = configuredFolder || saved?.url;
-    if (!url) return null;
-    const root = window.parseDanaDriveFolder(url);
-    return { ...root, name: saved?.url === root.url ? saved.name : null };
+    return configuredFolder || saved?.url || "";
   } catch {
-    return null;
+    return configuredFolder || "";
   }
 }
 
@@ -52,38 +56,97 @@ function settingsMessage(text, isError = false) {
 }
 
 function renderSettings() {
-  settingsForm.elements.folder.value = driveRoot?.url ?? configuredFolder ?? "";
-  settingsForm.elements.folder.readOnly = Boolean(configuredFolder);
-  get("drive-connect").textContent = driveAvailable ? "Hubungkan folder" : "Simpan folder";
+  settingsForm.elements.folder.value = driveRoot?.url ?? (account?.role === "owner" ? localDriveLink() : "");
+  settingsForm.elements.folder.readOnly = account?.role !== "owner";
+  get("drive-connect").disabled = !dataReady || !driveAvailable || (account?.role !== "owner" && !driveRoot);
+  get("drive-connect").textContent = "Hubungkan folder";
   get("drive-settings-status").textContent = driveRoot?.name || (driveRoot ? "Tautan tersimpan" : "Belum dipilih");
 }
 
-function readRecords() {
-  try {
-    const data = JSON.parse(localStorage.getItem(storageKey) ?? "[]");
-    if (!Array.isArray(data)) throw new Error("Format data tidak valid");
-    return data;
-  } catch {
-    storageReadable = false;
-    get("notice").textContent = "Data browser gagal dibaca. Perubahan sementara diblokir.";
-    return [];
+function renderSaveStatus() {
+  const canSave = workspace.hasToken();
+  get("save-status").textContent = canSave ? "Token terpasang" : "Perlu token untuk menyimpan";
+  get("new-request").disabled = !dataReady || !canSave;
+}
+
+function renderEditorAccess(editors) {
+  const list = get("admin-list");
+  list.replaceChildren();
+  for (const editor of editors) {
+    const row = document.createElement("li");
+    const toggle = element("button", editor.active ? "Nonaktifkan" : "Aktifkan");
+    toggle.type = "button";
+    toggle.setAttribute("aria-label", `${toggle.textContent} ${editor.name}`);
+    toggle.addEventListener("click", async () => {
+      toggle.disabled = true;
+      try {
+        await workspace.setEditorActive(editor.uid, !editor.active);
+        get("admin-settings-message").textContent = `Akses ${editor.name} diperbarui.`;
+      } catch (error) {
+        get("admin-settings-message").textContent = workspaceError(error);
+        toggle.disabled = false;
+      }
+    });
+    row.append(element("strong", editor.name), element("small", editor.active ? "Aktif" : "Nonaktif"), toggle);
+    list.append(row);
   }
 }
 
-function commit(nextRecords) {
-  if (!storageReadable) throw new Error("Data browser belum bisa dibaca.");
-  try {
-    localStorage.setItem(storageKey, JSON.stringify(nextRecords));
-  } catch {
-    throw new Error("Data gagal disimpan. Periksa penyimpanan browser.");
+function workspaceError(error) {
+  if (error instanceof TypeError) return "Koneksi belum dapat diproses. Periksa jaringan dan coba lagi.";
+  return error.message;
+}
+
+function showSignInMessage(message, isError = false) {
+  const box = get("sign-in-message");
+  box.textContent = message;
+  box.classList.toggle("error", isError);
+}
+
+function showAccount(member) {
+  if (member?.uid && account?.uid === member.uid && account.role === member.role) return;
+  stopData();
+  stopEditors();
+  for (const dialog of [requestDialog, detailDialog, receiptEditDialog]) dialog.close();
+  records = [];
+  driveRoot = null;
+  dataReady = false;
+  account = member?.uid ? member : null;
+  get("sign-in").hidden = Boolean(account);
+  get("workspace").hidden = !account;
+  get("account-bar").hidden = !account;
+  get("account-name").textContent = account?.name ?? "";
+  get("new-request").hidden = account?.role !== "owner";
+  get("admin-settings").hidden = account?.role !== "owner";
+  if (!account) {
+    signInForm.querySelector("button").disabled = false;
+    showSignInMessage(member?.denied ? "Akun ini belum diberi akses oleh admin utama." : "", Boolean(member?.denied));
+    return;
   }
-  records = nextRecords;
+  get("new-request").disabled = true;
+  get("notice").textContent = "Memuat pengajuan bersama.";
+  renderSettings();
   renderList();
-}
-
-function update(id, transform) {
-  if (!records.some(r => r.id === id)) throw new Error("Pengajuan tidak ditemukan.");
-  commit(records.map(r => r.id === id ? transform(r) : r));
+  stopData = workspace.watchData((nextRecords, folder) => {
+    const folderChanged = folder?.url !== driveRoot?.url || folder?.name !== driveRoot?.name;
+    if (folderChanged) driveRoot = folder ? { ...window.parseDanaDriveFolder(folder.url), name: folder.name } : null;
+    records = nextRecords;
+    if (!dataReady) {
+      get("notice").textContent = "";
+      dataReady = true;
+      renderSaveStatus();
+      renderSettings();
+    } else if (folderChanged) renderSettings();
+    renderList();
+    if (!uploading && detailDialog.open && records.some(r => r.id === selectedId)) showDetails(selectedId);
+  }, error => {
+    dataReady = false;
+    get("new-request").disabled = true;
+    renderSettings();
+    get("notice").textContent = workspaceError(error);
+  });
+  if (account.role === "owner") stopEditors = workspace.watchEditors(renderEditorAccess,
+    error => { get("admin-settings-message").textContent = workspaceError(error); });
 }
 
 function element(tag, text, className) {
@@ -97,14 +160,23 @@ function badge(stage) {
   return element("span", stages[stage][0], `badge ${stage}`);
 }
 
+function isDisbursed(request) {
+  return request.stage === "paid" || request.stage === "closed";
+}
+
+function isMissingReceipt(request) {
+  return isDisbursed(request) && request.receipts.length === 0;
+}
+
 function renderList() {
   const query = get("search").value.trim().toLocaleLowerCase("id");
   const stage = get("filter").value;
-  const paid = records.filter(r => r.stage === "paid" || r.stage === "closed");
+  const paid = records.filter(isDisbursed);
   get("pending").textContent = records.filter(r => r.stage === "submitted").length;
   get("paid").textContent = money.format(paid.reduce((total, r) => total + r.amount, 0));
-  get("missing").textContent = paid.filter(r => r.receipts.length === 0).length;
-  const filtered = records.filter(r => (!stage || stage === r.stage) &&
+  get("missing").textContent = paid.filter(isMissingReceipt).length;
+  const matchesFilter = stage === missingReceiptFilter ? isMissingReceipt : request => !stage || stage === request.stage;
+  const filtered = records.filter(r => matchesFilter(r) &&
     [r.code, r.title, r.person, r.unit].some(s => s.toLocaleLowerCase("id").includes(query)));
   const body = get("requests");
   body.replaceChildren();
@@ -117,7 +189,9 @@ function renderList() {
     personCell.append(element("span", r.person), element("small", r.unit));
     line.insertCell().textContent = money.format(r.amount);
     line.insertCell().append(badge(r.stage));
-    line.insertCell().textContent = r.receipts.length;
+    const receiptCell = line.insertCell();
+    if (isMissingReceipt(r)) receiptCell.append(element("span", "Belum ada nota", "badge missing-receipt"));
+    else receiptCell.textContent = `${r.receipts.length} nota`;
     const open = element("button", "Buka");
     open.type = "button";
     open.setAttribute("aria-label", `Buka ${r.title}`);
@@ -162,20 +236,22 @@ function showDetails(id) {
   get("detail-notes").hidden = !request.notes;
   const transitions = get("transitions");
   transitions.replaceChildren();
-  for (const [next, label] of stages[request.stage][1]) {
+  for (const [next, label] of account?.role === "owner" ? stages[request.stage][1] : []) {
     const button = element("button", label);
     button.type = "button";
-    button.addEventListener("click", () => {
-      if (uploading) return;
+    button.disabled = !workspace.hasToken();
+    button.addEventListener("click", async () => {
+      if (uploading || !dataReady) return;
+      button.disabled = true;
       try {
-        update(id, r => {
-          if (next === "closed" && !r.receipts.length) throw new Error("Tambahkan minimal satu nota sebelum menyelesaikan pengajuan.");
-          return { ...r, stage: next };
-        });
-        showDetails(id);
+        const closingReceipt = next === "closed" ? request.receipts[0]?.id : null;
+        if (next === "closed" && !closingReceipt) throw new Error("Tambahkan minimal satu nota sebelum menyelesaikan pengajuan.");
+        await workspace.setStage(id, request.stage, next);
         detailMessage("Status pengajuan diperbarui.");
       } catch (error) {
-        detailMessage(error.message, true);
+        detailMessage(workspaceError(error), true);
+      } finally {
+        button.disabled = false;
       }
     });
     transitions.append(button);
@@ -191,6 +267,7 @@ function resetReceiptForm() {
 
 function showReceiptEditor(item) {
   selectedReceiptId = item.id;
+  selectedReceiptRevision = item.editedAt ?? "";
   receiptEditForm.elements.name.value = item.name;
   receiptEditForm.elements.date.value = item.date ?? "";
   receiptEditForm.elements.amount.value = item.amount ?? "";
@@ -228,11 +305,14 @@ function renderReceipts(request) {
     }
     info.append(link);
     if (item.date) info.append(element("small", dateFormat.format(new Date(item.date + "T00:00:00Z"))));
+    info.append(element("small", item.uploadedBy ? `Diinput oleh ${item.uploadedBy}` : "Admin belum tercatat"));
+    if (item.editedBy) info.append(element("small", `Terakhir diubah oleh ${item.editedBy}`));
     const amount = element("strong", item.amount ? money.format(item.amount) : "Nominal kosong");
     const edit = element("button", "Ubah");
     edit.type = "button";
+    edit.disabled = !workspace.hasToken();
     edit.setAttribute("aria-label", `Ubah rincian ${item.name}`);
-    edit.addEventListener("click", () => { if (!uploading) showReceiptEditor(item); });
+    edit.addEventListener("click", () => { if (dataReady && !uploading) showReceiptEditor(item); });
     li.append(info, amount, edit);
     list.append(li);
   }
@@ -243,12 +323,15 @@ function renderReceipts(request) {
   toggle.disabled = uploading;
   toggle.textContent = receiptFormOpen ? "Tutup form nota" : "＋ Tambah nota";
   toggle.setAttribute("aria-expanded", String(acceptsNotes && receiptFormOpen));
-  get("drive-upload").disabled = uploading || !driveAvailable || !driveRoot;
+  const hasToken = workspace.hasToken();
+  get("drive-upload").disabled = uploading || !dataReady || !driveAvailable || !driveRoot || !hasToken;
+  get("receipt-admin").textContent = account ? `Diinput oleh ${account.name}` : "";
   const driveInfo = get("drive-info");
-  driveInfo.hidden = receiptForm.hidden || (driveAvailable && Boolean(driveRoot));
+  driveInfo.hidden = receiptForm.hidden || (driveAvailable && Boolean(driveRoot) && hasToken);
   if (!driveRoot) driveInfo.textContent = "Simpan satu tautan folder induk melalui pengaturan Google Drive.";
   else if (!drive.configured) driveInfo.textContent = "Tautan tersimpan. Unggah aktif setelah ID klien Google dikonfigurasi.";
-  else driveInfo.textContent = "Buka aplikasi dari alamat HTTPS atau localhost yang terdaftar untuk mengunggah.";
+  else if (!driveAvailable) driveInfo.textContent = "Buka aplikasi dari alamat HTTPS atau localhost yang terdaftar untuk mengunggah.";
+  else driveInfo.textContent = "Pasang token simpan melalui Mode simpan sebelum menambah nota.";
 }
 
 function receiptValues(form) {
@@ -274,28 +357,86 @@ for (const dialog of [requestDialog, detailDialog, receiptEditDialog]) {
 for (const [key, [label]] of Object.entries(stages)) {
   get("filter").add(new Option(label, key));
 }
+get("filter").add(new Option("Pencairan tanpa nota", missingReceiptFilter));
 get("search").addEventListener("input", renderList);
 get("filter").addEventListener("change", renderList);
-settingsForm.addEventListener("submit", async event => {
+signInForm.addEventListener("submit", async event => {
   event.preventDefault();
-  const button = get("drive-connect");
+  if (!workspace) return;
+  const button = signInForm.querySelector("button");
+  button.disabled = true;
+  showSignInMessage("Memeriksa akun.");
   try {
-    const root = window.parseDanaDriveFolder(settingsForm.elements.folder.value);
-    button.disabled = true;
-    let name = null;
-    if (driveAvailable) {
-      settingsMessage("Memeriksa akses folder induk.");
-      name = (await drive.connect(root)).name;
-    }
-    localStorage.setItem(folderStorageKey, JSON.stringify({ url: root.url, name }));
-    driveRoot = { ...root, name };
-    renderSettings();
-    settingsMessage(name ? "Folder induk terhubung. Subfolder akan dibuat saat unggah nota." :
-      "Tautan folder induk tersimpan. Unggah aktif setelah Google Drive dikonfigurasi.");
+    await workspace.signIn(signInForm.elements.username.value, signInForm.elements.password.value, signInForm.elements.dataKey.value);
   } catch (error) {
-    settingsMessage(error.message, true);
+    showSignInMessage(workspaceError(error), true);
+    button.disabled = false;
+  } finally {
+    signInForm.elements.password.value = "";
+    signInForm.elements.dataKey.value = "";
+  }
+});
+get("sign-out").addEventListener("click", async () => {
+  if (uploading) return;
+  try {
+    await workspace.signOut();
+    location.reload();
+  } catch (error) {
+    get("notice").textContent = workspaceError(error);
+  }
+});
+get("refresh-data").addEventListener("click", async event => {
+  const button = event.currentTarget;
+  button.disabled = true;
+  try {
+    await workspace.refresh();
+    get("notice").textContent = "Daftar pengajuan sudah diperbarui.";
+  } catch (error) {
+    get("notice").textContent = workspaceError(error);
   } finally {
     button.disabled = false;
+  }
+});
+saveSettingsForm.addEventListener("submit", async event => {
+  event.preventDefault();
+  const button = saveSettingsForm.querySelector('button[type="submit"]');
+  const message = get("save-settings-message");
+  button.disabled = true;
+  try {
+    await workspace.setToken(saveSettingsForm.elements.token.value);
+    renderSaveStatus();
+    message.classList.remove("error");
+    message.textContent = workspace.hasToken() ? "Token terpasang untuk tab ini." : "Token simpan dilepas dari tab ini.";
+  } catch (error) {
+    message.classList.add("error");
+    message.textContent = workspaceError(error);
+  } finally {
+    saveSettingsForm.elements.token.value = "";
+    button.disabled = false;
+  }
+});
+settingsForm.addEventListener("submit", async event => {
+  event.preventDefault();
+  if (!account || !dataReady || !driveAvailable) return;
+  const button = get("drive-connect");
+  try {
+    const root = account.role === "owner" ? window.parseDanaDriveFolder(settingsForm.elements.folder.value) : driveRoot;
+    if (!root) return;
+    const savingRoot = account.role === "owner" && root.url !== driveRoot?.url;
+    if (savingRoot && !workspace.hasToken()) throw new Error("Pasang token simpan GitHub untuk mengganti folder induk.");
+    button.disabled = true;
+    settingsMessage("Memeriksa akses folder induk.");
+    const { name } = await drive.connect(root);
+    if (savingRoot && account?.role === "owner") {
+      await workspace.saveDrive({ url: root.url, name });
+      try { localStorage.setItem(folderStorageKey, JSON.stringify({ url: root.url, name })); }
+      catch { /* The shared Drive setting is already saved. */ }
+    }
+    settingsMessage("Folder induk terhubung. Subfolder akan dibuat saat unggah nota.");
+  } catch (error) {
+    settingsMessage(workspaceError(error), true);
+  } finally {
+    renderSettings();
   }
 });
 get("toggle-receipt-form").addEventListener("click", () => {
@@ -306,59 +447,67 @@ get("toggle-receipt-form").addEventListener("click", () => {
 });
 
 get("new-request").addEventListener("click", () => {
+  if (account?.role !== "owner" || !dataReady) return;
   requestForm.reset();
   requestForm.elements.date.value = dateParts.format(new Date());
   requestForm.querySelector(".message").textContent = "";
   requestDialog.showModal();
 });
 
-requestForm.addEventListener("submit", event => {
+requestForm.addEventListener("submit", async event => {
   event.preventDefault();
+  if (account?.role !== "owner" || !dataReady) return;
   const { title, person, unit, date, amount, notes } = Object.fromEntries(new FormData(requestForm));
   const errorBox = requestForm.querySelector(".message");
   if (![title, person, unit].every(s => s.trim())) {
     errorBox.textContent = "Isi keperluan, pemohon, dan divisi.";
     return;
   }
-  if (!Number.isSafeInteger(Number(amount)) || Number(amount) <= 0) {
+  if (!Number.isSafeInteger(Number(amount)) || Number(amount) <= 0 || Number(amount) > 999999999999) {
     errorBox.textContent = "Masukkan nominal rupiah utuh di atas nol.";
     return;
   }
   const id = self.crypto.randomUUID();
   const monthCode = date.slice(0, 7).replace("-", "");
   const code = `PD-${monthCode}-${id.slice(0, 8).toUpperCase()}`;
+  const submit = requestForm.querySelector('[type="submit"]');
+  submit.disabled = true;
   try {
-    commit([...records, {
+    await workspace.addRequest({
       id, code, title: title.trim(), person: person.trim(), unit: unit.trim(), date,
-      amount: Number(amount), notes: notes.trim(), stage: "submitted", receipts: [], created: Date.now(),
-    }]);
+      amount: Number(amount), notes: notes.trim(), stage: "submitted", created: Date.now(),
+    });
     requestDialog.close();
     get("notice").textContent = `Pengajuan ${code} tersimpan.`;
     showDetails(id);
   } catch (error) {
-    errorBox.textContent = error.message;
+    errorBox.textContent = workspaceError(error);
+  } finally {
+    submit.disabled = false;
   }
 });
 
-receiptEditForm.addEventListener("submit", event => {
+receiptEditForm.addEventListener("submit", async event => {
   event.preventDefault();
+  if (!account || !dataReady) return;
+  const submit = receiptEditForm.querySelector('[type="submit"]');
+  submit.disabled = true;
   try {
     const details = receiptValues(receiptEditForm);
-    update(selectedId, r => ({
-      ...r,
-      receipts: r.receipts.map(item => item.id === selectedReceiptId ? { ...item, ...details } : item),
-    }));
+    await workspace.editReceipt(selectedId, selectedReceiptId, details, selectedReceiptRevision);
     receiptEditDialog.close();
     showDetails(selectedId);
     detailMessage("Rincian nota diperbarui.");
   } catch (error) {
-    receiptEditForm.querySelector(".message").textContent = error.message;
+    receiptEditForm.querySelector(".message").textContent = workspaceError(error);
+  } finally {
+    submit.disabled = false;
   }
 });
 
 receiptForm.addEventListener("submit", async event => {
   event.preventDefault();
-  if (uploading || !driveAvailable || !driveRoot || !storageReadable) return;
+  if (uploading || !account || !dataReady || !driveAvailable || !driveRoot || !workspace.hasToken()) return;
   const request = records.find(r => r.id === selectedId);
   if (!request || request.stage === "closed" || request.stage === "rejected") return;
   const file = get("drive-file").files[0];
@@ -370,36 +519,35 @@ receiptForm.addEventListener("submit", async event => {
     uploading = true;
     get("receipt-fields").disabled = true;
     get("toggle-receipt-form").disabled = true;
+    get("sign-out").disabled = true;
     progress.value = 0;
     progress.hidden = false;
     detailMessage("Menyiapkan unggahan Google Drive.");
-    const saved = await drive.upload(root, request, file, fraction => { progress.value = fraction; });
-    update(request.id, r => {
-      if (r.receipts.some(item => item.id === saved.id)) return r;
-      return { ...r, receipts: [...r.receipts, { id: saved.id, ...details }] };
-    });
+    const saved = await drive.upload(root, request, file, fraction => { progress.value = fraction; },
+      findFolder => workspace.resolveReceiptFolder(request.id, root, findFolder));
+    await workspace.addReceipt(saved.id, request.id, details, root.url);
     drive.clearUpload(root, request, file);
     resetReceiptForm();
     detailMessage("Nota tersimpan di Google Drive. Anda bisa menambahkan nota berikutnya.");
   } catch (error) {
-    detailMessage(error.message, true);
+    detailMessage(workspaceError(error), true);
   } finally {
     uploading = false;
     get("receipt-fields").disabled = false;
+    get("sign-out").disabled = false;
     progress.hidden = true;
-    showDetails(request.id);
+    if (account) showDetails(request.id);
   }
 });
 
-window.addEventListener("storage", event => {
-  if (event.key === folderStorageKey) {
-    driveRoot = readRoot();
-    renderSettings();
-  } else if (event.key === storageKey) {
-    records = readRecords();
-    renderList();
-  } else return;
-  if (!uploading && detailDialog.open && records.some(r => r.id === selectedId)) showDetails(selectedId);
-});
-renderSettings();
-renderList();
+async function start() {
+  try {
+    const { connectWorkspace } = await import("./workspace.js?v=20261216-admin");
+    workspace = connectWorkspace();
+    workspace.watchMember(showAccount);
+  } catch (error) {
+    showSignInMessage(workspaceError(error), true);
+  }
+}
+
+start();

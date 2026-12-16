@@ -1,6 +1,16 @@
 # Dana Kebun
 
-Prototipe pencatatan pengajuan, persetujuan, pencairan, dan nota. Buka `index.html` untuk melihat tampilan. Versi ini menyimpan pengajuan di browser masing-masing.
+Aplikasi pencatatan pengajuan, persetujuan, pencairan, dan nota. Daftar pengajuan dan catatan nota disimpan bersama dalam `nota-data.enc.json` yang terenkripsi. File foto dan PDF disimpan di Google Drive.
+
+## Masuk dan menyimpan
+
+1. Masukkan kunci data, username, dan kata sandi akun Nota.
+2. Pada **Mode simpan**, masukkan fine-grained token GitHub yang dibatasi ke repo `nota-nota` dengan izin **Contents: Read and write**. Token berlaku di tab yang sama.
+3. Gunakan **Muat ulang data** untuk melihat perubahan terbaru dari perangkat lain.
+
+Admin utama mengelola pengajuan, persetujuan, pencairan, folder induk, dan status akses editor. Editor dapat menambah nota dan mengubah rinciannya. Rincian nota menampilkan akun penginput dan akun terakhir yang mengubahnya. Pilih filter **Pencairan tanpa nota** untuk melihat pencairan yang masih perlu dilengkapi.
+
+Pembatasan peran berlaku di aplikasi. Pemegang token tulis juga punya akses langsung ke repo. Admin utama menyiapkan token per perangkat sesuai kebutuhan.
 
 ## Petty cash
 
@@ -8,7 +18,7 @@ Buka satu pengajuan dan pilih **Tambah nota**. Isi uraian, tanggal, dan nominal,
 
 ## Google Drive
 
-Salin **satu tautan folder induk** ke pengaturan **Folder induk Google Drive**, lalu klik **Hubungkan folder**. Jika Google meminta izin folder, pilih folder yang sama di pemilih Google. Setelah tersambung, setiap pengajuan baru mendapatkan subfolder `Nota <nomor pengajuan>` saat nota pertama diunggah. Nota berikutnya untuk pengajuan itu masuk ke subfolder yang sama.
+Admin utama menetapkan **satu tautan folder induk** di pengaturan **Folder induk Google Drive**. Klik **Hubungkan folder** jika Google meminta izin. Pilih folder induk yang sama di pemilih Google. Setiap pengajuan mendapatkan subfolder `Nota <nomor pengajuan>` saat nota pertama diunggah. Nota berikutnya masuk ke subfolder yang sama.
 
 Di Google Cloud, aktifkan **Google Drive API** dan **Google Picker API**, lalu buat klien OAuth **Web application**. Daftarkan origin situs, misalnya `https://nama-akun.github.io`. Isi ID klien, nomor proyek, dan API key Picker di `drive-config.js` memakai proyek Google Cloud yang sama. Batasi API key ke Google Picker API dan origin situs serta `https://docs.google.com/*`. Untuk memakai satu folder yang ditetapkan oleh pengelola situs, isi `danaDriveFolderUrl` pada file konfigurasi yang sama.
 
@@ -24,4 +34,4 @@ File PDF, JPG, atau PNG dapat diunggah sampai 100 MiB per nota. Saat koneksi ter
 
 Salin isi paket, termasuk `.nojekyll`, ke akar repositori. Pada **Settings → Pages**, pilih **Deploy from a branch**, cabang `main`, dan folder `/ (root)`. Halaman akan menampilkan URL setelah publikasi selesai.
 
-Repo berisi kode situs. Pengajuan tersimpan di browser, sedangkan nota yang diunggah langsung tersimpan di akun Drive pengguna. Untuk pemakaian bersama, tambahkan login, database bersama, peran pemohon dan penyetuju, serta kebijakan akses Drive perusahaan.
+Repositori ini memuat kode situs dan daftar pengajuan terenkripsi. Simpan kunci data secara terpisah dari repo dan berikan kepada pengguna Nota yang diizinkan.

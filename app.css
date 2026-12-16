@@ -21,6 +21,11 @@ a { color: var(--green); }
 .top strong { font-size: 1.2rem; letter-spacing: -.02em; }
 .top-caption { margin-left: 16px; color: #c7ded1; font-size: .86rem; }
 .local { color: #e2f0e7; font-size: .82rem; }
+.account { display: flex; align-items: center; gap: 8px; }
+.account button { padding: 5px 8px; }
+.sign-in-panel { width: min(420px, 100%); margin: 40px auto; padding: 24px; }
+.sign-in-panel h1 { font-size: 1.55rem; }
+.sign-in-panel form { display: grid; gap: 12px; margin-top: 16px; }
 .intro { display: flex; justify-content: space-between; align-items: end; gap: 22px; padding-block: 48px 26px; }
 h1, h2, h3, p { margin: 0; }
 h1 { font-size: clamp(2rem, 4vw, 3.1rem); line-height: 1.06; letter-spacing: -.05em; }
@@ -55,7 +60,7 @@ td small { display: block; color: var(--muted); margin-top: 3px; }
 td:nth-child(4), .facts dd { font-variant-numeric: tabular-nums; }
 td:nth-child(4) { white-space: nowrap; }
 .badge { display: inline-block; padding: 5px 9px; border-radius: 100px; background: #e6f0e8; color: #214b36; font-size: .8rem; font-weight: 600; white-space: nowrap; }
-.badge.submitted { background: #f8efdb; color: #694400; }
+.badge.submitted, .badge.missing-receipt { background: #f8efdb; color: #694400; }
 .badge.rejected { background: #fae8e5; color: #882f23; }
 .badge.paid { background: #e4eef7; color: #234d6b; }
 .empty { text-align: center; padding: 45px 16px; color: var(--muted); }
@@ -125,7 +130,6 @@ progress { width: 100%; accent-color: var(--green); margin-top: 8px; }
   td:first-child { min-width: 0; font-size: 1rem; }
   td:nth-child(3) { overflow-wrap: anywhere; }
   td:nth-child(4) { font-weight: 600; }
-  td:nth-child(6)::after { content: " nota"; }
   td:last-child { grid-column: 1 / -1; margin-top: 4px; }
   .cash-summary { gap: 4px; grid-template-columns: 1fr; }
   .cash-summary > div { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 7px 8px; }

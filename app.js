@@ -142,6 +142,7 @@ function showAccount(member) {
   }, error => {
     dataReady = false;
     get("new-request").disabled = true;
+    get("download-recap").disabled = true;
     renderSettings();
     get("notice").textContent = workspaceError(error);
   });
@@ -168,19 +169,26 @@ function isMissingReceipt(request) {
   return isDisbursed(request) && request.receipts.length === 0;
 }
 
-function renderList() {
+function filteredRequests() {
   const query = get("search").value.trim().toLocaleLowerCase("id");
   const stage = get("filter").value;
+  const matchesFilter = stage === missingReceiptFilter ? isMissingReceipt : request => !stage || stage === request.stage;
+  return records.filter(r => matchesFilter(r) &&
+    [r.code, r.title, r.person, r.unit].some(s => s.toLocaleLowerCase("id").includes(query)))
+    .sort((a, b) => b.date.localeCompare(a.date) || b.created - a.created);
+}
+
+function renderList() {
   const paid = records.filter(isDisbursed);
   get("pending").textContent = records.filter(r => r.stage === "submitted").length;
   get("paid").textContent = money.format(paid.reduce((total, r) => total + r.amount, 0));
   get("missing").textContent = paid.filter(isMissingReceipt).length;
-  const matchesFilter = stage === missingReceiptFilter ? isMissingReceipt : request => !stage || stage === request.stage;
-  const filtered = records.filter(r => matchesFilter(r) &&
-    [r.code, r.title, r.person, r.unit].some(s => s.toLocaleLowerCase("id").includes(query)));
+  const filtered = filteredRequests();
+  const exportButton = get("download-recap");
+  exportButton.disabled = !dataReady || !filtered.length || exportButton.dataset.busy === "true";
   const body = get("requests");
   body.replaceChildren();
-  for (const r of filtered.slice().sort((a, b) => b.date.localeCompare(a.date) || b.created - a.created)) {
+  for (const r of filtered) {
     const line = body.insertRow();
     const first = line.insertCell();
     first.append(element("strong", r.title), element("small", r.code));
@@ -206,6 +214,56 @@ function detailMessage(text, isError = false) {
   const box = get("detail-message");
   box.textContent = text;
   box.classList.toggle("error", isError);
+}
+
+function receiptTotals(request) {
+  const entered = request.receipts.filter(item => Number.isSafeInteger(item.amount) && item.amount > 0);
+  const spent = entered.reduce((total, item) => total + item.amount, 0);
+  return { spent, remaining: request.amount - spent, unpriced: request.receipts.length - entered.length };
+}
+
+function receiptDriveUrl(item) {
+  if (!/^[a-zA-Z0-9_-]+$/.test(item.id ?? "")) return "";
+  const url = new URL(`https://drive.google.com/file/d/${item.id}/view`);
+  if (item.url) {
+    try {
+      const key = new URL(item.url).searchParams.get("resourcekey");
+      if (key) url.searchParams.set("resourcekey", key);
+    } catch { /* Older entries may omit a valid Drive URL. */ }
+  }
+  return url.href;
+}
+
+function exportData(request) {
+  const totals = receiptTotals(request);
+  const missingReceipt = isMissingReceipt(request);
+  let receiptStatus = missingReceipt ? "Belum ada nota" : "";
+  if (totals.unpriced) receiptStatus = `${totals.unpriced} nota tanpa nominal`;
+  return {
+    ...request,
+    status: stages[request.stage][0],
+    disbursed: isDisbursed(request) ? request.amount : 0,
+    ...totals, missingReceipt, receiptStatus,
+    receipts: request.receipts.map(item => ({ ...item, driveUrl: receiptDriveUrl(item) })),
+  };
+}
+
+async function exportExcel(button, requests, filename, options, message) {
+  if (!account || !dataReady || !requests.length) return;
+  button.dataset.busy = "true";
+  button.disabled = true;
+  try {
+    const data = requests.map(exportData);
+    const { unduhLaporanExcel } = await import("./laporan-excel.js?v=20261216-excel");
+    await unduhLaporanExcel(filename, data, options);
+    message("Berkas Excel diunduh.");
+  } catch (error) {
+    message(workspaceError(error), true);
+  } finally {
+    delete button.dataset.busy;
+    if (button.id === "download-recap") button.disabled = !dataReady || !filteredRequests().length;
+    else button.disabled = !dataReady;
+  }
 }
 
 function showDetails(id) {
@@ -277,17 +335,15 @@ function showReceiptEditor(item) {
 
 function renderReceipts(request) {
   const receipts = request.receipts;
-  const entered = receipts.filter(item => Number.isSafeInteger(item.amount) && item.amount > 0);
-  const spent = entered.reduce((total, item) => total + item.amount, 0);
-  const remaining = request.amount - spent;
+  const { spent, remaining, unpriced } = receiptTotals(request);
   get("cash-amount").textContent = money.format(request.amount);
   get("cash-spent").textContent = money.format(spent);
   get("cash-balance-label").textContent = remaining < 0 ? "Melebihi dana" : "Sisa dana";
   get("cash-balance").textContent = money.format(Math.abs(remaining));
   get("cash-balance-box").classList.toggle("over-budget", remaining < 0);
   get("receipt-count").textContent = `${receipts.length} nota`;
-  get("receipt-warning").hidden = entered.length === receipts.length;
-  get("receipt-warning").textContent = `${receipts.length - entered.length} nota lama belum memiliki nominal.`;
+  get("receipt-warning").hidden = unpriced === 0;
+  get("receipt-warning").textContent = `${unpriced} nota lama belum memiliki nominal.`;
   get("receipt-empty").hidden = Boolean(receipts.length);
   const list = get("receipt-list");
   list.replaceChildren();
@@ -295,11 +351,9 @@ function renderReceipts(request) {
     const li = document.createElement("li");
     const info = document.createElement("div");
     const link = element("a", item.name);
-    if (/^[a-zA-Z0-9_-]+$/.test(item.id)) {
-      const url = new URL(`https://drive.google.com/file/d/${item.id}/view`);
-      const resourceKey = item.url ? new URL(item.url).searchParams.get("resourcekey") : null;
-      if (resourceKey) url.searchParams.set("resourcekey", resourceKey);
-      link.href = url.href;
+    const url = receiptDriveUrl(item);
+    if (url) {
+      link.href = url;
       link.target = "_blank";
       link.rel = "noopener noreferrer";
     }
@@ -360,6 +414,20 @@ for (const [key, [label]] of Object.entries(stages)) {
 get("filter").add(new Option("Pencairan tanpa nota", missingReceiptFilter));
 get("search").addEventListener("input", renderList);
 get("filter").addEventListener("change", renderList);
+get("download-recap").addEventListener("click", event => {
+  const status = get("filter").selectedOptions[0].textContent;
+  const query = get("search").value.trim();
+  const description = query ? `${status} · Pencarian: ${query}` : status;
+  exportExcel(event.currentTarget, filteredRequests(), `Rekap_Dana_Kebun_${dateParts.format(new Date())}.xlsx`,
+    { title: "Rekap pengajuan Dana Kebun", description }, text => { get("notice").textContent = text; });
+});
+get("download-detail").addEventListener("click", event => {
+  const request = records.find(item => item.id === selectedId);
+  if (!request) return;
+  const code = request.code.replace(/[^a-zA-Z0-9_-]/g, "-");
+  exportExcel(event.currentTarget, [request], `Detail_Nota_${code}.xlsx`,
+    { title: "Ringkasan pengajuan Dana Kebun", description: `${request.code} · ${request.title}`, single: true }, detailMessage);
+});
 signInForm.addEventListener("submit", async event => {
   event.preventDefault();
   if (!workspace) return;

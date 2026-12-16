@@ -5,10 +5,10 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="color-scheme" content="light">
   <title>Dana Kebun</title>
-  <link rel="stylesheet" href="app.css?v=20261216-admin">
+  <link rel="stylesheet" href="app.css?v=20261216-excel">
   <script src="drive-config.js" defer></script>
   <script src="drive.js?v=20261216-admin" defer></script>
-  <script src="app.js?v=20261216-admin" defer></script>
+  <script src="app.js?v=20261216-excel" defer></script>
 </head>
 <body>
   <header class="top">
@@ -77,6 +77,7 @@
           <label class="sr-only" for="filter">Filter status</label>
           <select id="filter"><option value="">Semua status</option></select>
         </div>
+        <button id="download-recap" type="button" disabled>Unduh Rekap Excel</button>
       </div>
       <div class="table-wrap"><table>
         <thead><tr><th scope="col">Pengajuan</th><th scope="col">Tanggal</th><th scope="col">Pemohon</th><th scope="col">Nominal</th><th scope="col">Status</th><th scope="col">Nota</th><th scope="col" aria-label="Tindakan"></th></tr></thead>
@@ -120,6 +121,7 @@
         <div><span id="receipt-count" class="receipt-count"></span>
           <button id="toggle-receipt-form" type="button" aria-expanded="false" aria-controls="receipt-form">＋ Tambah nota</button></div>
       </div>
+      <button id="download-detail" type="button" class="detail-export">Unduh Detail Excel</button>
       <p id="receipt-warning" class="receipt-warning" hidden></p>
       <p id="drive-info" class="drive-info" hidden></p>
       <form id="receipt-form" class="receipt-form" hidden>

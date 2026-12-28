@@ -1,4 +1,5 @@
 import { bukaAmplop, kunciAmplop } from "./kunci.js";
+import { addFinanceEntry, financeClose, managed } from "./finance.js";
 
 const repoApi = "https://api.github.com/repos/vigufarm-web/nota-nota";
 const dataUrl = `${repoApi}/contents/nota-data.enc.json`;
@@ -72,7 +73,7 @@ export function connectWorkspace() {
     }
     opened = data;
     generation++;
-    onData(data.document.records, data.document.folder);
+    onData(data.document.records, data.document.folder, data.document.financeEntries ?? []);
     if (active.role === "owner") {
       onEditors(Object.entries(data.document.members).filter(([, item]) => item.role === "editor")
         .map(([uid, { name, active }]) => ({ uid, name, active })));
@@ -126,12 +127,16 @@ export function connectWorkspace() {
     if (actor?.role !== "owner") throw new Error("Tindakan ini hanya tersedia untuk admin utama.");
   }
 
+  function acceptsReceipt(record) {
+    return record.stage !== "rejected" && (record.stage !== "closed" || managed(record));
+  }
+
   async function resolveReceiptFolder(requestId, root, findFolder) {
     let folderId;
     const leaseId = crypto.randomUUID();
     await mutate(document => {
       const record = findRequest(document, requestId);
-      if (document.folder?.url !== root.url || ["closed", "rejected"].includes(record.stage)) {
+      if (document.folder?.url !== root.url || !acceptsReceipt(record)) {
         throw new Error("Folder atau status pengajuan sudah berubah. Buka ulang rincian pengajuan.");
       }
       folderId = record.driveFolder?.rootId === root.id ? record.driveFolder.id : null;
@@ -165,7 +170,7 @@ export function connectWorkspace() {
     watchMember(callback) { onMember = callback; onMember(null); },
     watchData(callback) {
       onData = callback;
-      if (opened) onData(opened.document.records, opened.document.folder);
+      if (opened) onData(opened.document.records, opened.document.folder, opened.document.financeEntries ?? []);
       return () => { onData = () => {}; };
     },
     watchEditors(callback) {
@@ -210,16 +215,31 @@ export function connectWorkspace() {
       if (target?.role !== "editor") throw new Error("Akun admin nota tidak ditemukan.");
       target.active = active;
     }),
-    addRequest: data => mutate((document, actor) => {
+    addRequest: (data, payment) => mutate((document, actor) => {
       requireOwner(actor);
       if (document.records.some(item => item.id === data.id)) return false;
       document.records.push({ ...data, receipts: [] });
+      if (managed(data) && data.kind === "direct") {
+        if (!payment) throw new Error("Isi rincian pembayaran nota langsung.");
+        addFinanceEntry(document, actor, { ...payment, requestId: data.id, type: "pay" });
+      }
+    }),
+    saveFinance: input => mutate((document, actor) => {
+      requireOwner(actor);
+      return addFinanceEntry(document, actor, input);
     }),
     setStage: (id, from, stage, today) => mutate((document, actor) => {
       requireOwner(actor);
       const record = findRequest(document, id);
       if (record.stage !== from) throw new Error("Status pengajuan sudah berubah. Buka ulang rincian pengajuan.");
-      if (stage === "closed" && !record.receipts.length) throw new Error("Tambahkan minimal satu nota sebelum menyelesaikan pengajuan.");
+      if (managed(record)) {
+        if (record.kind === "direct" || (from === "approved" && stage === "paid")) {
+          throw new Error("Gunakan pencatatan pencairan atau pembayaran untuk memperbarui status.");
+        }
+        if (stage === "closed") financeClose(document, record);
+      } else if (stage === "closed" && !record.receipts.length) {
+        throw new Error("Tambahkan minimal satu nota sebelum menyelesaikan pengajuan.");
+      }
       if (from === "approved" && stage === "paid") record.paidOn = today;
       record.stage = stage;
     }),
@@ -232,7 +252,7 @@ export function connectWorkspace() {
     addCashIn: (id, entry) => mutate((document, actor) => {
       requireOwner(actor);
       const record = findRequest(document, id);
-      if (record.kind !== "petty" || record.stage !== "paid") {
+      if (record.kind !== "petty" || record.stage !== "paid" || managed(record)) {
         throw new Error("Dana masuk hanya dapat dicatat pada petty cash yang masih terbuka dan sudah dicairkan.");
       }
       record.cashIns ??= [];
@@ -248,8 +268,12 @@ export function connectWorkspace() {
     addReceipt: (id, requestId, details, rootUrl) => mutate((document, actor) => {
       const record = findRequest(document, requestId);
       if (record.receipts.some(item => item.id === id)) return false;
-      if (record.stage === "closed" || record.stage === "rejected") throw new Error("Status pengajuan sudah berubah sehingga nota belum dapat dicatat.");
+      if (!acceptsReceipt(record)) throw new Error("Status pengajuan sudah berubah sehingga nota belum dapat dicatat.");
       if (document.folder?.url !== rootUrl) throw new Error("Folder induk berubah saat unggah. Buka ulang rincian pengajuan.");
+      if (managed(record) && !(document.financeEntries ?? []).some(entry =>
+        entry.type === "pay" && entry.requestId === requestId && entry.id === details.paymentId)) {
+        throw new Error("Pilih pembayaran yang sesuai untuk lampiran nota.");
+      }
       record.receipts.push({ id, ...details, uploadedBy: actor.name, uploaderUid: actor.uid, createdAt: new Date().toISOString() });
     }),
     editReceipt: (requestId, id, details, baseRevision) => mutate((document, actor) => {

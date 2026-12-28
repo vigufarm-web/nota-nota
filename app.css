@@ -317,3 +317,29 @@ progress { width: 100%; accent-color: var(--green); margin-top: 7px; }
   .metric span { min-height: 0; }
   .metric-paid strong { font-size: clamp(1.12rem, 5vw, 1.4rem); text-align: right; margin: 0; }
 }
+
+/* Buku dana */
+.funds-panel { margin-bottom: 1.2rem; }
+.funds-panel h2 { margin: 0; }
+.fund-metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(152px, 1fr)); gap: .65rem; margin: .85rem 0; }
+.fund-metrics > div { min-width: 0; border: 1px solid #d6e6db; border-radius: .7rem; background: #f1f7f3; padding: .7rem .8rem; }
+.fund-metrics span { display: block; font-size: .79rem; color: #466456; }
+.fund-metrics strong { display: block; color: #173b2c; margin-top: .27rem; font-size: clamp(1.04rem, 1.8vw, 1.45rem); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.funds-panel .cash-ledger { margin-top: .55rem; }
+.funds-panel > .fund-metrics { margin-inline: 19px; }
+.funds-panel > .cash-ledger { margin-inline: 19px; }
+.funds-panel ul { margin: .65rem 0; }
+.money-fields { min-width: 0; margin: 0; padding: .25rem .75rem .75rem; border: 1px solid #d6e6db; border-radius: .65rem; }
+.money-fields legend { padding: 0 .3rem; font-weight: 600; }
+.money-fields .fields { padding: .4rem .15rem 0; }
+.detail-fund-metrics strong { font-size: 1.1rem; }
+#finance-ledger th, .funds-panel th { white-space: nowrap; }
+#finance-help { color: #466456; }
+@media (min-width: 620px) {
+  .request-panel .filters { grid-template-columns: minmax(0, 1fr) auto auto; max-width: 780px; }
+}
+@media (max-width: 540px) {
+  .fund-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .funds-panel .list-head { align-items: flex-start; flex-direction: column; }
+  .funds-panel > :is(.fund-metrics, .cash-ledger) { margin-inline: 12px; }
+}

@@ -1,5 +1,8 @@
 "use strict";
 
+import { financeKinds, managed } from "./finance.js";
+import { createFinanceUi } from "./finance-ui.js";
+
 const folderStorageKey = "dana-kebun-drive-root";
 const missingReceiptFilter = "missing-receipts";
 const stages = {
@@ -41,6 +44,14 @@ let workspace = null;
 let dataReady = false;
 let stopData = () => {};
 let stopEditors = () => {};
+let requestDraftId = null;
+const today = () => dateParts.format(new Date());
+const finance = createFinanceUi({
+  service: () => workspace,
+  canChange: () => account?.role === "owner" && dataReady && workspace.hasToken() && !uploading,
+  currency: money, dates: dateFormat, today,
+  message: text => { get("notice").textContent = text; }, detailMessage,
+});
 
 function localDriveLink() {
   try {
@@ -74,6 +85,7 @@ function renderSaveStatus() {
   status.classList.toggle("is-ready", canSave);
   get("new-request").disabled = !dataReady || !canSave;
   get("editor-save-notice").hidden = account?.role !== "editor" || canSave;
+  finance.render(account?.role === "owner");
 }
 
 function renderEditorAccess(editors) {
@@ -115,6 +127,8 @@ function showAccount(member) {
   stopData();
   stopEditors();
   for (const dialog of [requestDialog, detailDialog, receiptEditDialog, cashInDialog]) dialog.close();
+  finance.close();
+  finance.setData([], []);
   records = [];
   driveRoot = null;
   dataReady = false;
@@ -136,10 +150,11 @@ function showAccount(member) {
   get("notice").textContent = "Memuat pengajuan bersama.";
   renderSettings();
   renderList();
-  stopData = workspace.watchData((nextRecords, folder) => {
+  stopData = workspace.watchData((nextRecords, folder, entries) => {
     const folderChanged = folder?.url !== driveRoot?.url || folder?.name !== driveRoot?.name;
     if (folderChanged) driveRoot = folder ? { ...window.parseDanaDriveFolder(folder.url), name: folder.name } : null;
     records = nextRecords;
+    finance.setData(records, entries);
     if (!dataReady) {
       get("notice").textContent = "";
       dataReady = true;
@@ -175,19 +190,25 @@ function isDisbursed(request) {
 }
 
 function isMissingReceipt(request) {
+  if (managed(request)) {
+    const recorded = new Set(request.receipts.map(receipt => receipt.paymentId));
+    return finance.state().requests.get(request.id).payments.some(payment => !recorded.has(payment.id));
+  }
   return isDisbursed(request) && request.receipts.length === 0;
 }
 
 function filteredRequests() {
   const query = get("search").value.trim().toLocaleLowerCase("id");
   const stage = get("filter").value;
+  const kind = get("kind-filter").value;
   const matchesFilter = stage === missingReceiptFilter ? isMissingReceipt : request => !stage || stage === request.stage;
-  return records.filter(r => matchesFilter(r) &&
-    [r.code, r.title, r.person, r.unit].some(s => s.toLocaleLowerCase("id").includes(query)))
+  return records.filter(r => matchesFilter(r) && (!kind || (r.kind || "regular") === kind) &&
+    [r.code, r.title, r.person, r.unit, r.block ?? ""].some(s => s.toLocaleLowerCase("id").includes(query)))
     .sort((a, b) => b.date.localeCompare(a.date) || b.created - a.created);
 }
 
 function renderList() {
+  finance.render(account?.role === "owner");
   const paid = records.filter(isDisbursed);
   get("pending").textContent = records.filter(r => r.stage === "submitted").length;
   get("paid").textContent = money.format(paid.reduce((total, r) => total + disbursedTotal(r), 0));
@@ -201,14 +222,15 @@ function renderList() {
   for (const r of filtered) {
     const line = body.insertRow();
     const first = line.insertCell();
-    first.append(element("strong", r.title), element("small", r.kind === "petty" ? `${r.code} · Petty cash` : r.code));
+    const category = financeKinds[r.kind];
+    first.append(element("strong", r.title), element("small", category ? `${r.code} · ${category}` : r.code));
     line.insertCell().textContent = dateFormat.format(new Date(r.date + "T00:00:00Z"));
     const personCell = line.insertCell();
     personCell.append(element("span", r.person), element("small", r.unit));
     line.insertCell().textContent = money.format(r.amount);
     line.insertCell().append(badge(r.stage));
     const receiptCell = line.insertCell();
-    if (isMissingReceipt(r)) receiptCell.append(element("span", "Belum ada nota", "badge missing-receipt"));
+    if (isMissingReceipt(r)) receiptCell.append(element("span", r.receipts.length ? "Nota belum lengkap" : "Belum ada nota", "badge missing-receipt"));
     else receiptCell.textContent = `${r.receipts.length} nota`;
     const open = element("button", account?.role === "editor" ? "Buka nota" : "Buka");
     open.type = "button";
@@ -228,17 +250,35 @@ function detailMessage(text, isError = false) {
 
 function receiptTotals(request) {
   const entered = request.receipts.filter(item => Number.isSafeInteger(item.amount) && item.amount > 0);
+  if (managed(request)) {
+    const stats = finance.state().requests.get(request.id);
+    return { available: request.amount, spent: stats.paid,
+      remaining: request.kind === "contract" ? request.amount - stats.paid : stats.held,
+      unpriced: request.receipts.length - entered.length };
+  }
   const spent = entered.reduce((total, item) => total + item.amount, 0);
   const available = request.kind === "petty" ? disbursedTotal(request) : request.amount;
   return { available, spent, remaining: available - spent, unpriced: request.receipts.length - entered.length };
 }
 
 function disbursedTotal(request) {
+  if (managed(request)) return finance.state().requests.get(request.id).allocated;
   if (!isDisbursed(request)) return 0;
   return (request.cashIns ?? []).reduce((total, item) => total + item.amount, request.amount);
 }
 
 function cashEntries(request) {
+  if (managed(request)) {
+    let balance = 0;
+    return finance.state().journal.filter(item => item.requestId === request.id &&
+      (item.type === "allocate" || item.type === "return" || item.type === "pay" && item.channel === "holder"))
+      .map(item => {
+        const incoming = item.type === "allocate" ? item.amount : null;
+        const outgoing = incoming ? null : item.amount;
+        balance += (incoming ?? 0) - (outgoing ?? 0);
+        return { ...item, incoming, outgoing, balance, recordedBy: item.actor };
+      });
+  }
   const entries = [
     ...(request.cashIns ?? []).map(item => ({
       date: item.date, description: item.description, incoming: item.amount, recordedBy: item.recordedBy, createdAt: item.createdAt,
@@ -262,7 +302,7 @@ function cashEntries(request) {
 }
 
 function renderPettyLedger(request) {
-  const petty = request.kind === "petty";
+  const petty = request.kind === "petty" && !managed(request);
   get("petty-ledger").hidden = !petty;
   if (!petty) return;
   get("new-cash-in").hidden = account?.role !== "owner" || request.stage !== "paid";
@@ -346,9 +386,11 @@ function showDetails(id) {
   facts.replaceChildren();
   for (const [key, val] of [
     ["Pemohon", request.person], ["Divisi", request.unit],
+    ["Blok / lokasi", request.block],
     ["Tanggal", dateFormat.format(new Date(request.date + "T00:00:00Z"))],
     ["Nominal", money.format(request.amount)],
   ]) {
+    if (!val) continue;
     const box = document.createElement("div");
     box.append(element("dt", key), element("dd", val));
     facts.append(box);
@@ -357,7 +399,9 @@ function showDetails(id) {
   get("detail-notes").hidden = !request.notes;
   const transitions = get("transitions");
   transitions.replaceChildren();
-  for (const [next, label] of account?.role === "owner" ? stages[request.stage][1] : []) {
+  const transitionsForRequest = stages[request.stage][1].filter(([next]) =>
+    !managed(request) || request.kind !== "direct" && !(request.stage === "approved" && next === "paid"));
+  for (const [next, label] of account?.role === "owner" ? transitionsForRequest : []) {
     const button = element("button", label);
     button.type = "button";
     button.disabled = !workspace.hasToken();
@@ -366,7 +410,9 @@ function showDetails(id) {
       button.disabled = true;
       try {
         const closingReceipt = next === "closed" ? request.receipts[0]?.id : null;
-        if (next === "closed" && !closingReceipt) throw new Error("Tambahkan minimal satu nota sebelum menyelesaikan pengajuan.");
+        if (next === "closed" && !closingReceipt && !managed(request)) {
+          throw new Error("Tambahkan minimal satu nota sebelum menyelesaikan pengajuan.");
+        }
         await workspace.setStage(id, request.stage, next, dateParts.format(new Date()));
         detailMessage("Status pengajuan diperbarui.");
       } catch (error) {
@@ -396,6 +442,7 @@ function showDetails(id) {
     transitions.append(button);
   }
   renderPettyLedger(request);
+  finance.renderDetail(request, account?.role === "owner");
   renderReceipts(request);
   if (!detailDialog.open) detailDialog.showModal();
 }
@@ -453,7 +500,18 @@ function renderReceipts(request) {
     li.append(info, amount, edit);
     list.append(li);
   }
-  const acceptsNotes = request.stage !== "closed" && request.stage !== "rejected";
+  const paymentSelect = receiptForm.elements.paymentId;
+  const journal = managed(request) ? finance.state().requests.get(request.id).payments : [];
+  const paymentValue = paymentSelect.value;
+  paymentSelect.replaceChildren(new Option("Pilih pembayaran", ""), ...journal.map(payment =>
+    new Option(`${payment.date} · ${payment.description} · ${money.format(payment.amount)}`, payment.id)));
+  if (journal.some(payment => payment.id === paymentValue)) paymentSelect.value = paymentValue;
+  else if (journal.length === 1) paymentSelect.value = journal[0].id;
+  get("receipt-payment-row").hidden = !managed(request);
+  paymentSelect.disabled = !managed(request);
+  paymentSelect.required = managed(request);
+  const acceptsNotes = managed(request) ? journal.length > 0 && request.stage !== "rejected" :
+    request.stage !== "closed" && request.stage !== "rejected";
   receiptForm.hidden = !acceptsNotes || !receiptFormOpen;
   const toggle = get("toggle-receipt-form");
   toggle.hidden = !acceptsNotes;
@@ -500,6 +558,21 @@ for (const [key, [label]] of Object.entries(stages)) {
 get("filter").add(new Option("Pencairan tanpa nota", missingReceiptFilter));
 get("search").addEventListener("input", renderList);
 get("filter").addEventListener("change", renderList);
+get("kind-filter").addEventListener("change", renderList);
+get("export-funds").addEventListener("click", async event => {
+  if (!dataReady || account?.role !== "owner") return;
+  const button = event.currentTarget;
+  button.disabled = true;
+  try {
+    const { downloadFinance } = await import("./laporan-dana.js?v=2");
+    await downloadFinance(finance.state(), records);
+    get("notice").textContent = "Rekap Dana diunduh.";
+  } catch (error) {
+    get("notice").textContent = workspaceError(error);
+  } finally {
+    finance.render(account?.role === "owner");
+  }
+});
 get("download-recap").addEventListener("click", event => {
   const status = get("filter").selectedOptions[0].textContent;
   const query = get("search").value.trim();
@@ -653,15 +726,31 @@ cashInForm.addEventListener("submit", async event => {
 get("new-request").addEventListener("click", () => {
   if (account?.role !== "owner" || !dataReady) return;
   requestForm.reset();
+  requestDraftId = crypto.randomUUID();
   requestForm.elements.date.value = dateParts.format(new Date());
   requestForm.querySelector(".message").textContent = "";
+  renderRequestKind();
   requestDialog.showModal();
 });
+
+function renderRequestKind() {
+  const direct = requestForm.elements.kind.value === "direct";
+  const fields = get("direct-fields");
+  fields.hidden = !direct;
+  fields.disabled = !direct;
+  const fund = requestForm.elements.channel.value === "fund";
+  get("direct-loan-row").hidden = !fund;
+  requestForm.elements.loanFor.disabled = !fund;
+  requestForm.querySelector('[type="submit"]').textContent = direct ? "Simpan sebagai lunas" : "Simpan pengajuan";
+}
+requestForm.elements.kind.addEventListener("change", renderRequestKind);
+requestForm.elements.channel.addEventListener("change", renderRequestKind);
 
 requestForm.addEventListener("submit", async event => {
   event.preventDefault();
   if (account?.role !== "owner" || !dataReady) return;
-  const { title, person, unit, date, amount, notes, kind } = Object.fromEntries(new FormData(requestForm));
+  const { title, person, unit, date, amount, notes, kind, block, channel, source, recipient, loanFor } =
+    Object.fromEntries(new FormData(requestForm));
   const errorBox = requestForm.querySelector(".message");
   if (![title, person, unit].every(s => s.trim())) {
     errorBox.textContent = "Isi keperluan, pemohon, dan divisi.";
@@ -671,16 +760,20 @@ requestForm.addEventListener("submit", async event => {
     errorBox.textContent = "Masukkan nominal rupiah utuh di atas nol.";
     return;
   }
-  const id = self.crypto.randomUUID();
+  const id = requestDraftId;
   const monthCode = date.slice(0, 7).replace("-", "");
   const code = `PD-${monthCode}-${id.slice(0, 8).toUpperCase()}`;
   const submit = requestForm.querySelector('[type="submit"]');
+  if (submit.disabled) return;
   submit.disabled = true;
   try {
     await workspace.addRequest({
       id, code, title: title.trim(), person: person.trim(), unit: unit.trim(), date,
-      amount: Number(amount), notes: notes.trim(), kind, stage: "submitted", created: Date.now(),
-    });
+      amount: Number(amount), notes: notes.trim(), block: block.trim(), kind,
+      financeVersion: kind === "regular" ? undefined : 1, stage: kind === "direct" ? "approved" : "submitted",
+      created: Date.now(),
+    }, kind === "direct" ? { id: `${id}-payment`, channel, source, recipient, loanFor, date,
+      amount: Number(amount), description: title.trim() } : undefined);
     requestDialog.close();
     get("notice").textContent = `Pengajuan ${code} tersimpan.`;
     showDetails(id);
@@ -713,12 +806,18 @@ receiptForm.addEventListener("submit", async event => {
   event.preventDefault();
   if (uploading || !account || !dataReady || !driveAvailable || !driveRoot || !workspace.hasToken()) return;
   const request = records.find(r => r.id === selectedId);
-  if (!request || request.stage === "closed" || request.stage === "rejected") return;
+  if (!request || request.stage === "rejected" || (request.stage === "closed" && !managed(request))) return;
   const file = get("drive-file").files[0];
   const root = driveRoot;
   const progress = get("upload-progress");
   try {
     const details = receiptValues(receiptForm);
+    if (managed(request)) {
+      details.paymentId = receiptForm.elements.paymentId.value;
+      if (!finance.state().requests.get(request.id).payments.some(payment => payment.id === details.paymentId)) {
+        throw new Error("Pilih pembayaran yang sesuai dengan nota.");
+      }
+    }
     if (!file) throw new Error("Pilih file nota.");
     uploading = true;
     get("receipt-fields").disabled = true;
@@ -746,7 +845,7 @@ receiptForm.addEventListener("submit", async event => {
 
 async function start() {
   try {
-    const { connectWorkspace } = await import("./workspace.js?v=20261216-kas");
+    const { connectWorkspace } = await import("./workspace.js?v=20261228-dana");
     workspace = connectWorkspace();
     workspace.watchMember(showAccount);
   } catch (error) {

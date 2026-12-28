@@ -14,11 +14,18 @@ Admin utama mengelola pengajuan, persetujuan, pencairan, folder induk, dan statu
 
 Pembatasan peran berlaku di aplikasi. Pemegang token tulis juga punya akses langsung ke repo. Admin utama menyiapkan token per perangkat sesuai kebutuhan.
 
-## Petty cash
+## Tampungan dan pembayaran
 
-Pilih jenis **Petty cash** saat membuat pengajuan. Untuk catatan lama, OJORA dapat memilih **Jadikan petty cash**. Setelah pencairan awal, OJORA bisa menggunakan **Dana masuk** untuk mencatat penambahan kas berikutnya dalam pengajuan yang sama. **Lihat mutasi kas** menampilkan saldo awal dari pencairan, setiap tambahan dana, pengeluaran dari nota, dan saldo berjalan.
+Catat saldo awal atau setoran baru melalui **Dana masuk Tampungan**, lalu isi sumber dana, misalnya ALB. Gunakan **Rekening langsung** jika uang dibayar di luar Tampungan. Jika dana sudah disetor ke Tampungan, pilih **Tampungan** saat mencairkan atau membayar.
 
-Buka pengajuan dan pilih **Tambah nota**. Isi uraian, tanggal, dan nominal, lalu pilih file dan tekan **Simpan nota ke Drive**. Setiap nota yang tersimpan menambah pengeluaran dan memperbarui saldo. Ketika semua nota sudah masuk, OJORA dapat menggunakan **Selesaikan pengajuan**. Pengajuan juga bisa dibuka kembali.
+- **Nota langsung.** Isi penerima dan jalur pembayaran, lalu pilih **Simpan sebagai lunas**. Nota bisa dilampirkan setelah pembayaran dicatat.
+- **Borongan.** Isi nilai kontrak dan blok. Setelah persetujuan, cairkan dana sejumlah kebutuhan atau catat pembayaran langsung ke pemborong. Pembayaran bisa dicatat per sesi. Sisa kontrak mengikuti jumlah yang benar-benar dibayar.
+- **Petty cash** dan **Dana BBM.** Cairkan dana ke pemegang kas, catat pembayaran satu per satu, lalu kembalikan sisa dana. Tambahan pencairan dapat dicatat pada pengajuan yang sama.
+- **Talangan.** Isi **Talangan untuk** saat memakai Tampungan yang akan diganti. Pengembalian sisa dari pencairan terkait mengurangi talangan. Untuk uang pengganti dari rekening atau sumber dana lain, gunakan **Catat pengembalian** pada daftar talangan terbuka.
+
+Pada transaksi baru, pilih pembayaran terkait ketika mengunggah bukti ke Google Drive. Lampiran menambah bukti pembayaran dan saldo mengikuti transaksi yang sudah dicatat. **Unduh Rekap Dana** berisi saldo Tampungan, mutasi, pemegang dana, talangan, rincian pembayaran dan bukti, serta lembar terpisah untuk borongan, petty cash, Dana BBM, dan nota langsung.
+
+Pengajuan lama masih mengikuti alur sebelumnya. Saldo pembuka Tampungan diisi berdasarkan posisi kas yang sudah diperiksa sebelum mencatat transaksi baru.
 
 ## Google Drive
 

@@ -5,10 +5,10 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="color-scheme" content="light">
   <title>Dana Kebun</title>
-  <link rel="stylesheet" href="app.css?v=20261216-kas">
+  <link rel="stylesheet" href="app.css?v=20261228-dana">
   <script src="drive-config.js" defer></script>
   <script src="drive.js?v=20261216-kas" defer></script>
-  <script src="app.js?v=20261216-kas" defer></script>
+  <script type="module" src="app.js?v=20261228-dana"></script>
 </head>
 <body>
   <header class="top">
@@ -44,7 +44,7 @@
   </main>
   <main class="wrap" id="workspace" hidden>
     <div class="intro">
-      <div><h1>Permintaan Dana</h1><p>Catat pengajuan, pencairan, dan nota pengeluaran.</p></div>
+      <div><h1>Permintaan Dana</h1><p>Nota langsung, borongan, petty cash, dana BBM, dan tampungan.</p></div>
       <div class="intro-actions">
         <button id="refresh-data" type="button">Muat ulang data</button>
         <button id="new-request" class="primary" type="button">＋ Pengajuan baru</button>
@@ -56,6 +56,34 @@
       <div class="metric metric-missing"><span>Pencairan tanpa nota</span><strong id="missing">0</strong></div>
     </section>
     <p id="editor-save-notice" class="drive-info" hidden>Untuk menyimpan atau merevisi nota, minta OJORA mengaktifkan Mode simpan di tab ini.</p>
+    <section class="panel funds-panel" aria-labelledby="funds-title">
+      <div class="list-head">
+        <div><h2 id="funds-title">Tampungan dan talangan</h2><p class="list-count">Saldo dari transaksi yang dicatat di buku dana.</p></div>
+        <div class="receipt-actions">
+          <button id="export-funds" type="button" disabled>Unduh Rekap Dana</button>
+          <button id="new-deposit" class="primary" type="button" hidden>＋ Dana masuk Tampungan</button>
+        </div>
+      </div>
+      <div class="fund-metrics">
+        <div><span>Saldo Tampungan</span><strong id="fund-cash">Rp0</strong></div>
+        <div><span>Di pemegang dana</span><strong id="fund-held">Rp0</strong></div>
+        <div><span>Pembayaran tercatat</span><strong id="fund-paid">Rp0</strong></div>
+        <div><span>Talangan belum kembali</span><strong id="fund-loans">Rp0</strong></div>
+      </div>
+      <details class="cash-ledger">
+        <summary>Saldo per sumber dan talangan terbuka</summary>
+        <ul id="fund-balances" class="receipt-list"></ul>
+        <ul id="fund-advances" class="receipt-list"></ul>
+      </details>
+      <details class="cash-ledger">
+        <summary>Riwayat masuk dan keluar dana</summary>
+        <div class="table-wrap"><table aria-label="Riwayat dana">
+          <thead><tr><th>Tanggal</th><th>Transaksi</th><th>Sumber / jalur</th><th>Nominal</th><th>Saldo setelah transaksi</th></tr></thead>
+          <tbody id="fund-history"></tbody>
+        </table></div>
+        <p id="fund-empty" class="empty">Belum ada transaksi dana.</p>
+      </details>
+    </section>
     <div class="workspace-grid">
       <section class="panel request-panel" aria-labelledby="list-title">
         <div class="list-head">
@@ -70,6 +98,8 @@
           <div class="search-control"><input id="search" type="search" placeholder="Cari nama, keperluan, atau divisi"></div>
           <label class="sr-only" for="filter">Filter status</label>
           <select id="filter"><option value="">Semua status</option></select>
+          <label class="sr-only" for="kind-filter">Jenis transaksi</label>
+          <select id="kind-filter"><option value="">Semua jenis</option><option value="direct">Nota langsung</option><option value="contract">Borongan</option><option value="petty">Petty cash</option><option value="fuel">Dana BBM</option><option value="regular">Pengajuan umum</option></select>
         </div>
         <div class="table-wrap"><table>
           <thead><tr><th scope="col">Pengajuan</th><th scope="col">Tanggal</th><th scope="col">Pemohon</th><th scope="col">Nominal</th><th scope="col">Status</th><th scope="col">Nota</th><th scope="col" aria-label="Tindakan"></th></tr></thead>
@@ -117,12 +147,42 @@
         <label>Tanggal pengajuan<input name="date" type="date" required></label>
         <label>Nominal (Rp)<input name="amount" type="number" min="1" max="999999999999" step="1" inputmode="numeric" required></label>
         <label>Jenis pengajuan
-          <select name="kind"><option value="regular">Umum</option><option value="petty">Petty cash</option></select>
+          <select name="kind"><option value="direct">Nota langsung</option><option value="contract">Borongan</option><option value="petty">Petty cash</option><option value="fuel">Dana BBM</option><option value="regular">Pengajuan umum</option></select>
         </label>
+        <label>Blok / lokasi<input name="block" maxlength="80" placeholder="Contoh: D11"></label>
+        <fieldset id="direct-fields" class="wide money-fields">
+          <legend>Pembayaran nota langsung</legend>
+          <div class="fields">
+            <label>Sumber dana<input name="source" maxlength="120" list="fund-source-list" required placeholder="Contoh: ALB"></label>
+            <label>Jalur pembayaran<select name="channel"><option value="fund">Dari Tampungan</option><option value="external">Rekening langsung</option></select></label>
+            <label class="wide">Penerima pembayaran / vendor<input name="recipient" maxlength="120" required></label>
+            <label class="wide" id="direct-loan-row">Talangan untuk (opsional)<input name="loanFor" maxlength="120" placeholder="Isi jika dana ini akan diganti"></label>
+          </div>
+        </fieldset>
         <label class="wide">Rincian<textarea name="notes" rows="3" maxlength="2000"></textarea></label>
       </div>
       <p class="error message" role="status"></p>
       <footer class="dialog-foot"><button type="button" data-close>Batal</button><button type="submit" class="primary">Simpan pengajuan</button></footer>
+    </form>
+  </dialog>
+  <datalist id="fund-source-list"></datalist>
+
+  <dialog id="finance-dialog" aria-labelledby="finance-title">
+    <form id="finance-form">
+      <header class="dialog-head"><h2 id="finance-title"></h2><button type="button" class="close" data-close aria-label="Tutup">×</button></header>
+      <div class="fields">
+        <label class="wide">Uraian transaksi<input name="description" required maxlength="120" placeholder="Contoh: Pembayaran sesi 1"></label>
+        <label>Tanggal transaksi<input name="date" type="date" required></label>
+        <label>Nominal (Rp)<input name="amount" type="number" min="1" max="999999999999" step="1" inputmode="numeric" required></label>
+        <label id="finance-channel-row">Jalur dana<select name="channel"></select></label>
+        <label id="finance-source-row">Sumber dana<input name="source" list="fund-source-list" maxlength="120" placeholder="Contoh: ALB"></label>
+        <label class="wide" id="finance-ref-row"><span id="finance-ref-label">Pilih pencairan</span><select name="ref"></select></label>
+        <label class="wide" id="finance-recipient-row"><span id="finance-recipient-label">Penerima</span><input name="recipient" maxlength="120"></label>
+        <label class="wide" id="finance-loan-row">Talangan untuk (opsional)<input name="loanFor" maxlength="120" placeholder="Isi jika dana ini akan diganti"></label>
+      </div>
+      <p id="finance-help" class="message"></p>
+      <p class="error message" role="status"></p>
+      <footer class="dialog-foot"><button type="button" data-close>Batal</button><button type="submit" class="primary">Simpan transaksi</button></footer>
     </form>
   </dialog>
 
@@ -153,6 +213,20 @@
         <p id="cash-empty" class="message">Belum ada mutasi kas.</p>
       </details>
     </section>
+    <section class="receipts" id="finance-ledger" aria-labelledby="finance-ledger-title" hidden>
+      <div class="receipt-head"><h3 id="finance-ledger-title">Pencairan dan pembayaran</h3><div id="finance-actions" class="receipt-actions"></div></div>
+      <div class="fund-metrics detail-fund-metrics">
+        <div><span>Dana dicairkan</span><strong id="request-allocated"></strong></div>
+        <div><span>Sudah dibayar</span><strong id="request-paid"></strong></div>
+        <div><span>Di pemegang dana</span><strong id="request-held"></strong></div>
+        <div id="contract-remaining-box"><span>Sisa kontrak</span><strong id="request-remaining"></strong></div>
+      </div>
+      <div class="table-wrap"><table aria-label="Transaksi pengajuan">
+        <thead><tr><th>Tanggal</th><th>Transaksi</th><th>Sumber / jalur</th><th>Nominal</th></tr></thead>
+        <tbody id="request-finance-rows"></tbody>
+      </table></div>
+      <p id="request-finance-empty" class="message">Belum ada pencairan atau pembayaran.</p>
+    </section>
     <section class="receipts" aria-labelledby="receipt-title">
       <div class="receipt-head">
         <div class="receipt-heading"><h3 id="receipt-title">Rincian nota</h3><span id="receipt-count" class="receipt-count"></span></div>
@@ -169,6 +243,7 @@
           <div class="receipt-fields">
             <label class="wide">Uraian nota<input name="name" required maxlength="100" placeholder="Contoh: Pembelian pupuk"></label>
             <p id="receipt-admin" class="wide receipt-count"></p>
+            <label id="receipt-payment-row" class="wide" hidden>Pembayaran terkait<select name="paymentId"></select></label>
             <label>Tanggal nota<input name="date" type="date" required></label>
             <label>Nominal (Rp)<input name="amount" type="number" min="1" max="999999999999" step="1" inputmode="numeric" required></label>
             <label class="wide">File nota <small>PDF, JPG, atau PNG. Maksimal 100 MiB per file.</small><input name="file" id="drive-file" type="file" accept="application/pdf,image/jpeg,image/png,.pdf,.jpg,.jpeg,.png" required></label>

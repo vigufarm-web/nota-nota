@@ -5,10 +5,10 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="color-scheme" content="light">
   <title>Dana Kebun</title>
-  <link rel="stylesheet" href="app.css?v=20261228-ingat">
+  <link rel="stylesheet" href="app.css?v=20261228-reset-sandi">
   <script src="drive-config.js" defer></script>
   <script src="drive.js?v=20261216-kas" defer></script>
-  <script type="module" src="app.js?v=20261228-ingat"></script>
+  <script type="module" src="app.js?v=20261228-reset-sandi"></script>
 </head>
 <body>
   <header class="top">
@@ -19,6 +19,7 @@
           <strong id="account-name"></strong>
           <small id="account-role"></small>
         </div>
+        <button id="change-password" type="button" hidden>Ganti sandi</button>
         <button id="sign-out" type="button">Keluar</button>
       </div>
     </div>
@@ -55,7 +56,7 @@
       <div class="metric metric-paid"><span>Total dana dicairkan</span><strong id="paid">Rp0</strong></div>
       <div class="metric metric-missing"><span>Pencairan tanpa nota</span><strong id="missing">0</strong></div>
     </section>
-    <p id="editor-save-notice" class="drive-info" hidden>Untuk menyimpan atau merevisi nota, minta OJORA mengaktifkan Mode simpan di tab ini.</p>
+    <p id="editor-save-notice" class="drive-info" hidden>Untuk menyimpan perubahan, minta OJORA mengaktifkan izin simpan di tab ini.</p>
     <p id="owner-save-notice" class="drive-info" hidden>Mode simpan belum aktif di tab ini. Pasang token GitHub di Pengaturan agar Anda bisa menambah atau mengubah nota.</p>
     <section class="panel funds-panel" aria-labelledby="funds-title">
       <div class="list-head">
@@ -142,6 +143,39 @@
     </div>
     <p id="notice" class="notice" role="status"></p>
   </main>
+
+  <dialog id="editor-password-dialog" aria-labelledby="editor-password-title">
+    <form id="editor-password-form">
+      <header class="dialog-head"><h2 id="editor-password-title">Reset sandi</h2></header>
+      <p id="editor-password-account" class="detail-status"></p>
+      <p id="editor-password-explanation" class="message">Setelah reset, akun ini harus masuk dengan sandi baru.</p>
+      <label id="editor-password-result" hidden>Sandi baru
+        <input id="editor-password-value" readonly autocomplete="off" spellcheck="false">
+      </label>
+      <p id="editor-password-message" class="message" role="status"></p>
+      <footer class="dialog-foot">
+        <button type="button" id="editor-password-close" autofocus>Batal</button>
+        <button type="button" id="editor-password-copy" hidden>Salin sandi</button>
+        <button type="submit" class="primary">Buat sandi baru</button>
+      </footer>
+    </form>
+  </dialog>
+
+  <dialog id="change-password-dialog" aria-labelledby="change-password-title">
+    <form id="change-password-form">
+      <header class="dialog-head"><h2 id="change-password-title">Ganti sandi akun</h2></header>
+      <div class="fields">
+        <label class="wide">Sandi saat ini<input name="current" type="password" autocomplete="current-password" required></label>
+        <label class="wide">Sandi baru<input name="next" type="password" autocomplete="new-password" minlength="8" maxlength="128" required></label>
+        <label class="wide">Ulangi sandi baru<input name="repeat" type="password" autocomplete="new-password" minlength="8" maxlength="128" required></label>
+      </div>
+      <p id="change-password-message" class="error message" role="status"></p>
+      <footer class="dialog-foot">
+        <button type="button" id="change-password-close">Batal</button>
+        <button type="submit" class="primary">Simpan sandi</button>
+      </footer>
+    </form>
+  </dialog>
 
   <dialog id="request-dialog" aria-labelledby="request-title">
     <form id="request-form">

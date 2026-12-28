@@ -89,7 +89,7 @@ export function connectWorkspace() {
     if (generation === before) publish({ ...result, document });
   }
 
-  function mutate(change) {
+  function mutate(change, updatedPassword) {
     const requestedBy = member?.uid;
     const work = pending.then(async () => {
       if (!member || member.uid !== requestedBy) throw new Error("Masuk kembali untuk menyimpan perubahan.");
@@ -110,7 +110,10 @@ export function connectWorkspace() {
             message: "Simpan data Dana Kebun", branch: "main", sha: base.sha,
             content: encodeBase64(new TextEncoder().encode(JSON.stringify(envelope))),
           } });
-          if (member?.uid === requestedBy) publish({ sha: response.content.sha, envelope, document });
+          if (member === actor) {
+            if (updatedPassword) member.pin = updatedPassword;
+            publish({ sha: response.content.sha, envelope, document });
+          }
           return;
         } catch (error) {
           if (![409, 422].includes(error.status) || attempt === 2) throw error;
@@ -237,6 +240,65 @@ export function connectWorkspace() {
       if (target?.role !== "editor") throw new Error("Akun admin nota tidak ditemukan.");
       target.active = active;
     }),
+    async resetEditorPassword(uid) {
+      requireOwner(member);
+      const actor = member;
+      const target = opened.document.members[uid];
+      if (target?.role !== "editor") throw new Error("Akun admin nota tidak ditemukan.");
+      const password = encodeBase64(crypto.getRandomValues(new Uint8Array(18)))
+        .replaceAll("+", "-").replaceAll("/", "_");
+      const pin = await passwordHash(password);
+      if (member !== actor) throw new Error("Sesi login sudah berubah.");
+      try {
+        await mutate((document, active) => {
+          requireOwner(active);
+          const current = document.members[uid];
+          if (current?.role !== "editor") throw new Error("Akun admin nota tidak ditemukan.");
+          if (current.pin.hash !== target.pin.hash) throw new Error("Sandi akun sudah berubah. Buka ulang pengaturan akun.");
+          current.pin = pin;
+        });
+      } catch (error) {
+        // A write can succeed even when its response is lost. Confirm before displaying a password.
+        await refresh().catch(() => {});
+        if (member !== actor || opened?.document.members[uid]?.pin.hash !== pin.hash) throw error;
+      }
+      if (member !== actor) throw new Error("Sesi login sudah berubah.");
+      return password;
+    },
+    async changeEditorPassword(currentPassword, newPassword) {
+      if (member?.role !== "editor") throw new Error("Masuk sebagai editor untuk mengganti sandi sendiri.");
+      if (!saveToken.token()) throw new Error("Minta OJORA mengaktifkan izin simpan di tab ini.");
+      if (newPassword.trim().length < 8 || newPassword.length > 128) {
+        throw new Error("Gunakan sandi baru sepanjang 8 sampai 128 karakter.");
+      }
+      if (newPassword === currentPassword) throw new Error("Gunakan sandi baru yang berbeda.");
+      const actor = member;
+      const dataKey = key;
+      const previous = actor.pin;
+      if ((await passwordHash(currentPassword, previous.salt)).hash !== previous.hash) {
+        throw new Error("Sandi saat ini salah.");
+      }
+      const pin = await passwordHash(newPassword);
+      if (member !== actor) throw new Error("Sesi login sudah berubah.");
+      try {
+        await mutate((document, active) => {
+          if (active !== actor || active.role !== "editor" || active.pin.hash !== previous.hash) {
+            throw new Error("Sandi akun sudah berubah. Masuk kembali untuk melanjutkan.");
+          }
+          document.members[actor.uid].pin = pin;
+        }, pin);
+      } catch (error) {
+        const token = saveToken.token();
+        if (member !== actor || !token) throw error;
+        const latest = await readEnvelope(token).catch(() => null);
+        const document = latest && await bukaAmplop(latest.envelope, dataKey).catch(() => null);
+        const profile = document?.members[actor.uid];
+        if (member !== actor || !profile?.active || profile.role !== "editor" || profile.pin.hash !== pin.hash) throw error;
+        actor.pin = pin;
+        publish({ ...latest, document });
+      }
+      if (member !== actor) throw new Error("Sesi login sudah berubah.");
+    },
     addRequest: (data, payment) => mutate((document, actor) => {
       requireOwner(actor);
       if (document.records.some(item => item.id === data.id)) return false;

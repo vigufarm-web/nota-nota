@@ -20,6 +20,10 @@ const requestDialog = get("request-dialog");
 const detailDialog = get("detail-dialog");
 const receiptEditDialog = get("receipt-edit-dialog");
 const cashInDialog = get("cash-in-dialog");
+const editorPasswordDialog = get("editor-password-dialog");
+const editorPasswordForm = get("editor-password-form");
+const changePasswordDialog = get("change-password-dialog");
+const changePasswordForm = get("change-password-form");
 const requestForm = get("request-form");
 const receiptForm = get("receipt-form");
 const receiptEditForm = get("receipt-edit-form");
@@ -45,6 +49,7 @@ let dataReady = false;
 let stopData = () => {};
 let stopEditors = () => {};
 let requestDraftId = null;
+let resetEditor = null;
 const today = () => dateParts.format(new Date());
 const finance = createFinanceUi({
   service: () => workspace,
@@ -90,6 +95,7 @@ function renderSaveStatus() {
   get("new-request").disabled = !dataReady || !canSave;
   get("editor-save-notice").hidden = account?.role !== "editor" || canSave;
   get("owner-save-notice").hidden = account?.role !== "owner" || canSave;
+  for (const button of get("admin-list").querySelectorAll("button")) button.disabled = !canSave;
   finance.render(account?.role === "owner");
 }
 
@@ -99,8 +105,25 @@ function renderEditorAccess(editors) {
   for (const editor of editors) {
     const row = document.createElement("li");
     const toggle = element("button", editor.active ? "Nonaktifkan" : "Aktifkan");
+    const reset = element("button", "Reset sandi");
     toggle.type = "button";
+    reset.type = "button";
+    toggle.disabled = reset.disabled = !workspace.hasToken();
     toggle.setAttribute("aria-label", `${toggle.textContent} ${editor.name}`);
+    reset.setAttribute("aria-label", `Reset sandi ${editor.name}`);
+    reset.addEventListener("click", () => {
+      resetEditor = editor;
+      get("editor-password-account").textContent = `${editor.name} · ${editor.uid}`;
+      get("editor-password-value").value = "";
+      get("editor-password-result").hidden = true;
+      get("editor-password-copy").hidden = true;
+      get("editor-password-explanation").hidden = false;
+      get("editor-password-message").textContent = "";
+      get("editor-password-message").classList.remove("error");
+      get("editor-password-close").textContent = "Batal";
+      editorPasswordForm.querySelector('button[type="submit"]').hidden = false;
+      editorPasswordDialog.showModal();
+    });
     toggle.addEventListener("click", async () => {
       toggle.disabled = true;
       try {
@@ -111,13 +134,20 @@ function renderEditorAccess(editors) {
         toggle.disabled = false;
       }
     });
-    row.append(element("strong", editor.name), element("small", editor.active ? "Aktif" : "Nonaktif"), toggle);
+    const identity = element("div");
+    identity.append(element("strong", editor.name), element("small", `${editor.uid} · ${editor.active ? "Aktif" : "Nonaktif"}`));
+    const actions = element("div", "", "receipt-actions");
+    actions.append(reset, toggle);
+    row.append(identity, actions);
     list.append(row);
   }
 }
 
 function workspaceError(error) {
   if (error instanceof TypeError) return "Koneksi belum dapat diproses. Periksa jaringan dan coba lagi.";
+  if (account?.role === "editor" && [401, 403, 404].includes(error.status)) {
+    return "Akses penyimpanan belum tersedia. Hubungi OJORA.";
+  }
   return error.message;
 }
 
@@ -131,7 +161,9 @@ function showAccount(member) {
   if (member?.uid && account?.uid === member.uid && account.role === member.role) return;
   stopData();
   stopEditors();
-  for (const dialog of [requestDialog, detailDialog, receiptEditDialog, cashInDialog]) dialog.close();
+  for (const dialog of [requestDialog, detailDialog, receiptEditDialog, cashInDialog, editorPasswordDialog, changePasswordDialog]) dialog.close();
+  get("editor-password-value").value = "";
+  changePasswordForm.reset();
   finance.close();
   finance.setData([], []);
   records = [];
@@ -143,6 +175,7 @@ function showAccount(member) {
   get("account-bar").hidden = !account;
   get("account-name").textContent = account?.name ?? "";
   get("account-role").textContent = account ? (account.role === "owner" ? "Admin utama" : "Editor nota") : "";
+  get("change-password").hidden = account?.role !== "editor";
   get("new-request").hidden = account?.role !== "owner";
   get("settings-panel").hidden = account?.role !== "owner";
   get("editor-save-notice").hidden = true;
@@ -549,7 +582,7 @@ function renderReceipts(request) {
   const driveInfo = get("drive-info");
   driveInfo.hidden = hasToken && (receiptForm.hidden || (driveAvailable && Boolean(driveRoot)));
   if (!hasToken) driveInfo.textContent = account?.role === "editor" ?
-    "Minta OJORA mengaktifkan Mode simpan di tab ini sebelum menambah atau merevisi nota." :
+    "Minta OJORA mengaktifkan izin simpan di tab ini sebelum menambah atau merevisi nota." :
     "Pasang token melalui Mode simpan sebelum menambah nota.";
   else if (!driveRoot) driveInfo.textContent = "OJORA perlu menetapkan folder induk Google Drive sebelum nota dapat diunggah.";
   else if (!drive.configured) driveInfo.textContent = "Tautan tersimpan. Unggah aktif setelah ID klien Google dikonfigurasi.";
@@ -575,6 +608,93 @@ for (const dialog of [requestDialog, detailDialog, receiptEditDialog, cashInDial
   }));
   dialog.addEventListener("cancel", event => { if (uploading) event.preventDefault(); });
 }
+
+get("editor-password-close").addEventListener("click", () => editorPasswordDialog.close());
+editorPasswordDialog.addEventListener("cancel", event => {
+  if (get("editor-password-close").disabled) event.preventDefault();
+});
+editorPasswordDialog.addEventListener("close", () => {
+  resetEditor = null;
+  get("editor-password-value").value = "";
+});
+editorPasswordForm.addEventListener("submit", async event => {
+  event.preventDefault();
+  const submit = editorPasswordForm.querySelector('button[type="submit"]');
+  if (!resetEditor || submit.disabled || submit.hidden || account?.role !== "owner") return;
+  const editor = resetEditor;
+  const close = get("editor-password-close");
+  const message = get("editor-password-message");
+  submit.disabled = close.disabled = true;
+  message.classList.remove("error");
+  message.textContent = "Menyimpan sandi baru.";
+  try {
+    const password = await workspace.resetEditorPassword(editor.uid);
+    if (!editorPasswordDialog.open || resetEditor !== editor) return;
+    get("editor-password-value").value = password;
+    get("editor-password-result").hidden = false;
+    get("editor-password-copy").hidden = false;
+    get("editor-password-explanation").hidden = true;
+    submit.hidden = true;
+    close.textContent = "Tutup";
+    message.textContent = "Sandi baru hanya ditampilkan sampai jendela ini ditutup.";
+  } catch (error) {
+    message.classList.add("error");
+    message.textContent = workspaceError(error);
+  } finally {
+    submit.disabled = close.disabled = false;
+  }
+});
+get("editor-password-copy").addEventListener("click", async () => {
+  const field = get("editor-password-value");
+  if (!field.value) return;
+  try {
+    await navigator.clipboard.writeText(field.value);
+    get("editor-password-message").textContent = "Sandi sudah disalin.";
+  } catch {
+    field.focus();
+    field.select();
+    get("editor-password-message").textContent = "Salin sandi yang sudah disorot.";
+  }
+});
+
+get("change-password").addEventListener("click", () => {
+  if (account?.role !== "editor") return;
+  changePasswordForm.reset();
+  const available = workspace.hasToken();
+  get("change-password-message").textContent = available ? "" : "Minta OJORA mengaktifkan izin simpan di tab ini.";
+  changePasswordForm.querySelector('button[type="submit"]').disabled = !available;
+  changePasswordDialog.showModal();
+});
+get("change-password-close").addEventListener("click", () => changePasswordDialog.close());
+changePasswordDialog.addEventListener("cancel", event => {
+  if (get("change-password-close").disabled) event.preventDefault();
+});
+changePasswordDialog.addEventListener("close", () => changePasswordForm.reset());
+changePasswordForm.addEventListener("submit", async event => {
+  event.preventDefault();
+  const submit = changePasswordForm.querySelector('button[type="submit"]');
+  if (submit.disabled || account?.role !== "editor") return;
+  const { current, next, repeat } = changePasswordForm.elements;
+  const message = get("change-password-message");
+  if (next.value !== repeat.value) {
+    message.textContent = "Ulangi sandi baru dengan isian yang sama.";
+    return;
+  }
+  const close = get("change-password-close");
+  submit.disabled = close.disabled = true;
+  message.textContent = "";
+  try {
+    await workspace.changeEditorPassword(current.value, next.value);
+    changePasswordDialog.close();
+    get("notice").textContent = "Sandi akun berhasil diganti.";
+  } catch (error) {
+    message.textContent = workspaceError(error);
+  } finally {
+    current.value = "";
+    submit.disabled = !workspace.hasToken();
+    close.disabled = false;
+  }
+});
 
 for (const [key, [label]] of Object.entries(stages)) {
   get("filter").add(new Option(label, key));
@@ -882,7 +1002,7 @@ receiptForm.addEventListener("submit", async event => {
 
 async function start() {
   try {
-    const { connectWorkspace } = await import("./workspace.js?v=20261228-ingat");
+    const { connectWorkspace } = await import("./workspace.js?v=20261228-reset-sandi");
     workspace = connectWorkspace();
     workspace.watchSaveStatus(() => {
       if (account && dataReady) {

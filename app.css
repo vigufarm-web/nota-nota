@@ -46,7 +46,7 @@ button, a, input, textarea, select, summary { outline-offset: 3px; }
 .account-identity { display: grid; line-height: 1.25; text-align: right; overflow-wrap: anywhere; }
 .account-identity strong { font-size: .87rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .account-identity small { font-size: .72rem; color: var(--muted); }
-#sign-out { padding-inline: 13px; min-height: 36px; }
+.account button { padding-inline: 13px; min-height: 36px; }
 
 button {
   min-height: 40px; padding: 8px 14px; border: 1px solid var(--field); border-radius: 9px;
@@ -183,9 +183,9 @@ td button { min-height: 34px; padding: 5px 10px; font-size: .78rem; }
 .settings .message.error { color: var(--danger); }
 .settings .receipt-list { margin-bottom: 11px; }
 .settings .receipt-list li { grid-template-columns: minmax(0, 1fr) auto; gap: 1px 7px; }
-.settings .receipt-list li strong { grid-column: 1; }
-.settings .receipt-list li small { grid-column: 1; margin: 0; }
-.settings .receipt-list li button { grid-column: 2; grid-row: 1 / span 2; padding-inline: 6px; }
+.settings .receipt-list li small { margin: 0; }
+.settings .receipt-list li .receipt-actions { justify-content: end; }
+#editor-password-result input { font-family: ui-monospace, Consolas, monospace; }
 
 dialog {
   border: 1px solid var(--line); width: min(680px, calc(100% - 28px)); max-height: min(90dvh, 880px);
@@ -261,7 +261,7 @@ progress { width: 100%; accent-color: var(--green); margin-top: 7px; }
   .brand { gap: 7px; }
   .brand-mark { transform: scale(.9); }
   .account { gap: 7px; }
-  #sign-out { padding-inline: 9px; }
+  .account button { padding-inline: 9px; }
   .account-identity small { font-size: .67rem; }
   .sign-in-panel { grid-template-columns: 1fr; }
   .sign-in-intro { padding: 16px 21px; }

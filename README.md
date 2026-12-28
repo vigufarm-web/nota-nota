@@ -10,6 +10,10 @@ Aplikasi pencatatan pengajuan, persetujuan, pencairan, dan nota. Daftar pengajua
 
 Admin utama mengelola pengajuan, persetujuan, pencairan, folder induk, dan status akses editor. Editor dapat menambah nota dan mengubah rinciannya. Rincian nota menampilkan akun penginput dan akun terakhir yang mengubahnya. Pilih filter **Pencairan tanpa nota** untuk melihat pencairan yang masih perlu dilengkapi.
 
+Jika editor lupa sandi, OJORA dapat membuka **Pengaturan → Akses admin nota → Reset sandi** pada akun tersebut. Setelah menekan **Buat sandi baru**, salin sandi dari jendela yang terbuka. Sandi baru hanya ditampilkan sampai jendela itu ditutup.
+
+Editor dengan izin simpan aktif dapat memilih **Ganti sandi** di samping tombol **Keluar**, lalu memasukkan sandi saat ini dan sandi pengganti. Panel pengaturan dan token hanya muncul untuk admin utama.
+
 **Unduh Rekap Excel** memakai hasil filter dan pencarian yang terlihat. File berisi lembar rekap pengajuan dan detail nota, serta lembar mutasi kas untuk petty cash. Buka satu pengajuan dan pilih **Unduh Detail Excel** untuk mengunduh laporan khusus pengajuan tersebut.
 
 Pembatasan peran berlaku di aplikasi. Pemegang token tulis juga punya akses langsung ke repo. Admin utama menyiapkan token per perangkat sesuai kebutuhan.

@@ -5,10 +5,10 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="color-scheme" content="light">
   <title>Dana Kebun</title>
-  <link rel="stylesheet" href="app.css?v=20261228-dana">
+  <link rel="stylesheet" href="app.css?v=20261228-nota">
   <script src="drive-config.js" defer></script>
   <script src="drive.js?v=20261216-kas" defer></script>
-  <script type="module" src="app.js?v=20261228-dana"></script>
+  <script type="module" src="app.js?v=20261228-nota"></script>
 </head>
 <body>
   <header class="top">
@@ -56,6 +56,7 @@
       <div class="metric metric-missing"><span>Pencairan tanpa nota</span><strong id="missing">0</strong></div>
     </section>
     <p id="editor-save-notice" class="drive-info" hidden>Untuk menyimpan atau merevisi nota, minta OJORA mengaktifkan Mode simpan di tab ini.</p>
+    <p id="owner-save-notice" class="drive-info" hidden>Mode simpan belum aktif di tab ini. Pasang token GitHub di Pengaturan agar Anda bisa menambah atau mengubah nota.</p>
     <section class="panel funds-panel" aria-labelledby="funds-title">
       <div class="list-head">
         <div><h2 id="funds-title">Tampungan dan talangan</h2><p class="list-count">Saldo dari transaksi yang dicatat di buku dana.</p></div>
@@ -232,6 +233,7 @@
         <div class="receipt-heading"><h3 id="receipt-title">Rincian nota</h3><span id="receipt-count" class="receipt-count"></span></div>
         <div class="receipt-actions">
           <button id="download-detail" type="button">Unduh Detail Excel</button>
+          <button id="receipt-save-settings" type="button" hidden>Buka Mode simpan</button>
           <button class="primary" id="toggle-receipt-form" type="button" aria-expanded="false" aria-controls="receipt-form">＋ Tambah nota</button>
         </div>
       </div>
@@ -243,7 +245,7 @@
           <div class="receipt-fields">
             <label class="wide">Uraian nota<input name="name" required maxlength="100" placeholder="Contoh: Pembelian pupuk"></label>
             <p id="receipt-admin" class="wide receipt-count"></p>
-            <label id="receipt-payment-row" class="wide" hidden>Pembayaran terkait<select name="paymentId"></select></label>
+            <label id="receipt-payment-row" class="wide" hidden>Pembayaran terkait (opsional)<select name="paymentId"></select></label>
             <label>Tanggal nota<input name="date" type="date" required></label>
             <label>Nominal (Rp)<input name="amount" type="number" min="1" max="999999999999" step="1" inputmode="numeric" required></label>
             <label class="wide">File nota <small>PDF, JPG, atau PNG. Maksimal 100 MiB per file.</small><input name="file" id="drive-file" type="file" accept="application/pdf,image/jpeg,image/png,.pdf,.jpg,.jpeg,.png" required></label>
@@ -281,6 +283,7 @@
         <label class="wide">Uraian nota<input name="name" required maxlength="100"></label>
         <label>Tanggal nota<input name="date" type="date" required></label>
         <label>Nominal (Rp)<input name="amount" type="number" min="1" max="999999999999" step="1" required></label>
+        <label id="receipt-edit-payment-row" class="wide" hidden>Pembayaran terkait (opsional)<select name="paymentId"></select></label>
       </div>
       <p class="error message" role="status"></p>
       <footer class="dialog-foot"><button type="button" data-close>Batal</button><button type="submit" class="primary">Simpan rincian</button></footer>

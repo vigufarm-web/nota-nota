@@ -23,7 +23,7 @@ Catat saldo awal atau setoran baru melalui **Dana masuk Tampungan**, lalu isi su
 - **Petty cash** dan **Dana BBM.** Cairkan dana ke pemegang kas, catat pembayaran satu per satu, lalu kembalikan sisa dana. Tambahan pencairan dapat dicatat pada pengajuan yang sama.
 - **Talangan.** Isi **Talangan untuk** saat memakai Tampungan yang akan diganti. Pengembalian sisa dari pencairan terkait mengurangi talangan. Untuk uang pengganti dari rekening atau sumber dana lain, gunakan **Catat pengembalian** pada daftar talangan terbuka.
 
-Pada transaksi baru, pilih pembayaran terkait ketika mengunggah bukti ke Google Drive. Lampiran menambah bukti pembayaran dan saldo mengikuti transaksi yang sudah dicatat. **Unduh Rekap Dana** berisi saldo Tampungan, mutasi, pemegang dana, talangan, rincian pembayaran dan bukti, serta lembar terpisah untuk borongan, petty cash, Dana BBM, dan nota langsung.
+Nota untuk transaksi baru dapat diunggah sebelum atau setelah pembayaran. Pilih pembayaran terkait bila sudah tersedia, atau tautkan kemudian melalui **Ubah** pada rincian nota. Perubahan lampiran tidak mengubah pembayaran atau saldo yang telah dicatat. OJORA dapat melengkapi nota pada pengajuan lama yang sudah selesai. **Unduh Rekap Dana** berisi saldo Tampungan, mutasi, pemegang dana, talangan, rincian pembayaran dan bukti, serta lembar terpisah untuk borongan, petty cash, Dana BBM, dan nota langsung.
 
 Pengajuan lama masih mengikuti alur sebelumnya. Saldo pembuka Tampungan diisi berdasarkan posisi kas yang sudah diperiksa sebelum mencatat transaksi baru.
 

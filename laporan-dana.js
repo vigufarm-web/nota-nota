@@ -57,7 +57,7 @@ export function financeWorksheets(state, records) {
     x.receipts.map(item => {
       const payment = state.journal.find(e => e.type === "pay" && e.id === item.paymentId);
       const link = noteLink(item.id);
-      return [S.teks(x.code), S.teks(payment?.description), date(item.date), S.teks(item.name),
+      return [S.teks(x.code), S.teks(payment?.description ?? "Belum ditautkan"), date(item.date), S.teks(item.name),
         amount(item.amount), S.teks(item.uploadedBy), link ? { ...S.teks("Buka di Drive"), link } : S.kosong()];
     })), [24, 30, 17, 38, 24, 24, 23]);
   return [summary, balances, moves, holders, loans, requestSheet("contract"), requestSheet("petty"), requestSheet("fuel"), requestSheet("direct"), payments, receipts];

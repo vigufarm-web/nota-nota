@@ -1,6 +1,6 @@
 "use strict";
 
-import { financeKinds, managed } from "./finance.js";
+import { canAttachReceipt, financeKinds, managed } from "./finance.js?v=20261228-nota";
 import { createFinanceUi } from "./finance-ui.js";
 
 const folderStorageKey = "dana-kebun-drive-root";
@@ -85,6 +85,7 @@ function renderSaveStatus() {
   status.classList.toggle("is-ready", canSave);
   get("new-request").disabled = !dataReady || !canSave;
   get("editor-save-notice").hidden = account?.role !== "editor" || canSave;
+  get("owner-save-notice").hidden = account?.role !== "owner" || canSave;
   finance.render(account?.role === "owner");
 }
 
@@ -141,6 +142,7 @@ function showAccount(member) {
   get("new-request").hidden = account?.role !== "owner";
   get("settings-panel").hidden = account?.role !== "owner";
   get("editor-save-notice").hidden = true;
+  get("owner-save-notice").hidden = true;
   if (!account) {
     signInForm.querySelector("button").disabled = false;
     showSignInMessage(member?.denied ? "Akun ini belum diberi akses oleh admin utama." : "", Boolean(member?.denied));
@@ -449,21 +451,40 @@ function showDetails(id) {
 
 function resetReceiptForm() {
   receiptForm.reset();
+  delete receiptForm.elements.paymentId.dataset.requestId;
   receiptForm.elements.date.value = dateParts.format(new Date());
 }
 
+function receiptPayments(request) {
+  return managed(request) ? finance.state().requests.get(request.id).payments : [];
+}
+
+function setPaymentOptions(select, request, selected) {
+  const payments = receiptPayments(request);
+  select.replaceChildren(new Option("Belum ditautkan ke pembayaran", ""), ...payments.map(payment =>
+    new Option(`${payment.date} · ${payment.description} · ${money.format(payment.amount)}`, payment.id)));
+  select.value = payments.some(payment => payment.id === selected) ? selected : "";
+  select.disabled = !managed(request);
+}
+
 function showReceiptEditor(item) {
+  const request = records.find(record => record.id === selectedId);
+  if (!request || !workspace.hasToken()) return;
   selectedReceiptId = item.id;
   selectedReceiptRevision = item.editedAt ?? "";
   receiptEditForm.elements.name.value = item.name;
   receiptEditForm.elements.date.value = item.date ?? "";
   receiptEditForm.elements.amount.value = item.amount ?? "";
+  get("receipt-edit-payment-row").hidden = !managed(request);
+  setPaymentOptions(receiptEditForm.elements.paymentId, request, item.paymentId);
   receiptEditForm.querySelector(".message").textContent = "";
   receiptEditDialog.showModal();
 }
 
 function renderReceipts(request) {
   const receipts = request.receipts;
+  const payments = receiptPayments(request);
+  const hasToken = workspace.hasToken();
   const { available, spent, remaining, unpriced } = receiptTotals(request);
   get("cash-amount-label").textContent = request.kind === "petty" ? "Total kas masuk" : "Dana pengajuan";
   get("cash-amount").textContent = money.format(available);
@@ -491,39 +512,38 @@ function renderReceipts(request) {
     if (item.date) info.append(element("small", dateFormat.format(new Date(item.date + "T00:00:00Z"))));
     info.append(element("small", item.uploadedBy ? `Diinput oleh ${item.uploadedBy}` : "Admin belum tercatat"));
     if (item.editedBy) info.append(element("small", `Terakhir diubah oleh ${item.editedBy}`));
+    if (managed(request)) {
+      const payment = payments.find(entry => entry.id === item.paymentId);
+      info.append(element("small", payment ? `Pembayaran · ${payment.description}` : "Belum ditautkan ke pembayaran"));
+    }
     const amount = element("strong", item.amount ? money.format(item.amount) : "Nominal kosong");
     const edit = element("button", "Ubah");
     edit.type = "button";
-    edit.disabled = !workspace.hasToken();
+    edit.disabled = !hasToken;
     edit.setAttribute("aria-label", `Ubah rincian ${item.name}`);
     edit.addEventListener("click", () => { if (dataReady && !uploading) showReceiptEditor(item); });
     li.append(info, amount, edit);
     list.append(li);
   }
   const paymentSelect = receiptForm.elements.paymentId;
-  const journal = managed(request) ? finance.state().requests.get(request.id).payments : [];
-  const paymentValue = paymentSelect.value;
-  paymentSelect.replaceChildren(new Option("Pilih pembayaran", ""), ...journal.map(payment =>
-    new Option(`${payment.date} · ${payment.description} · ${money.format(payment.amount)}`, payment.id)));
-  if (journal.some(payment => payment.id === paymentValue)) paymentSelect.value = paymentValue;
-  else if (journal.length === 1) paymentSelect.value = journal[0].id;
+  const paymentValue = paymentSelect.dataset.requestId === request.id ? paymentSelect.value :
+    payments.length === 1 ? payments[0].id : "";
+  setPaymentOptions(paymentSelect, request, paymentValue);
+  paymentSelect.dataset.requestId = request.id;
   get("receipt-payment-row").hidden = !managed(request);
-  paymentSelect.disabled = !managed(request);
-  paymentSelect.required = managed(request);
-  const acceptsNotes = managed(request) ? journal.length > 0 && request.stage !== "rejected" :
-    request.stage !== "closed" && request.stage !== "rejected";
+  const acceptsNotes = canAttachReceipt(request, account);
   receiptForm.hidden = !acceptsNotes || !receiptFormOpen;
   const toggle = get("toggle-receipt-form");
   toggle.hidden = !acceptsNotes;
   toggle.disabled = uploading;
   toggle.textContent = receiptFormOpen ? "Tutup form nota" : "＋ Tambah nota";
   toggle.setAttribute("aria-expanded", String(acceptsNotes && receiptFormOpen));
-  const hasToken = workspace.hasToken();
   get("drive-upload").disabled = uploading || !dataReady || !driveAvailable || !driveRoot || !hasToken;
-  get("receipt-connect").hidden = account?.role !== "editor" || !driveAvailable || !driveRoot || !hasToken;
+  get("receipt-connect").hidden = !account || !driveAvailable || !driveRoot || !hasToken;
+  get("receipt-save-settings").hidden = account?.role !== "owner" || hasToken;
   get("receipt-admin").textContent = account ? `Diinput oleh ${account.name}` : "";
   const driveInfo = get("drive-info");
-  driveInfo.hidden = receiptForm.hidden || (driveAvailable && Boolean(driveRoot) && hasToken);
+  driveInfo.hidden = hasToken && (receiptForm.hidden || (driveAvailable && Boolean(driveRoot)));
   if (!hasToken) driveInfo.textContent = account?.role === "editor" ?
     "Minta OJORA mengaktifkan Mode simpan di tab ini sebelum menambah atau merevisi nota." :
     "Pasang token melalui Mode simpan sebelum menambah nota.";
@@ -564,7 +584,7 @@ get("export-funds").addEventListener("click", async event => {
   const button = event.currentTarget;
   button.disabled = true;
   try {
-    const { downloadFinance } = await import("./laporan-dana.js?v=2");
+    const { downloadFinance } = await import("./laporan-dana.js?v=20261228-nota");
     await downloadFinance(finance.state(), records);
     get("notice").textContent = "Rekap Dana diunduh.";
   } catch (error) {
@@ -667,7 +687,7 @@ settingsForm.addEventListener("submit", async event => {
   }
 });
 get("receipt-connect").addEventListener("click", async event => {
-  if (account?.role !== "editor" || !driveAvailable || !driveRoot || !workspace.hasToken() || uploading) return;
+  if (!account || !driveAvailable || !driveRoot || !workspace.hasToken() || uploading) return;
   const button = event.currentTarget;
   button.disabled = true;
   try {
@@ -678,6 +698,12 @@ get("receipt-connect").addEventListener("click", async event => {
   } finally {
     button.disabled = false;
   }
+});
+get("receipt-save-settings").addEventListener("click", () => {
+  if (account?.role !== "owner" || uploading) return;
+  detailDialog.close();
+  get("save-settings").open = true;
+  saveSettingsForm.elements.token.focus();
 });
 get("toggle-receipt-form").addEventListener("click", () => {
   if (uploading) return;
@@ -791,6 +817,7 @@ receiptEditForm.addEventListener("submit", async event => {
   submit.disabled = true;
   try {
     const details = receiptValues(receiptEditForm);
+    if (!receiptEditForm.elements.paymentId.disabled) details.paymentId = receiptEditForm.elements.paymentId.value;
     await workspace.editReceipt(selectedId, selectedReceiptId, details, selectedReceiptRevision);
     receiptEditDialog.close();
     showDetails(selectedId);
@@ -806,18 +833,13 @@ receiptForm.addEventListener("submit", async event => {
   event.preventDefault();
   if (uploading || !account || !dataReady || !driveAvailable || !driveRoot || !workspace.hasToken()) return;
   const request = records.find(r => r.id === selectedId);
-  if (!request || request.stage === "rejected" || (request.stage === "closed" && !managed(request))) return;
+  if (!canAttachReceipt(request, account)) return;
   const file = get("drive-file").files[0];
   const root = driveRoot;
   const progress = get("upload-progress");
   try {
     const details = receiptValues(receiptForm);
-    if (managed(request)) {
-      details.paymentId = receiptForm.elements.paymentId.value;
-      if (!finance.state().requests.get(request.id).payments.some(payment => payment.id === details.paymentId)) {
-        throw new Error("Pilih pembayaran yang sesuai dengan nota.");
-      }
-    }
+    if (managed(request)) details.paymentId = receiptForm.elements.paymentId.value;
     if (!file) throw new Error("Pilih file nota.");
     uploading = true;
     get("receipt-fields").disabled = true;
@@ -845,7 +867,7 @@ receiptForm.addEventListener("submit", async event => {
 
 async function start() {
   try {
-    const { connectWorkspace } = await import("./workspace.js?v=20261228-dana");
+    const { connectWorkspace } = await import("./workspace.js?v=20261228-nota");
     workspace = connectWorkspace();
     workspace.watchMember(showAccount);
   } catch (error) {

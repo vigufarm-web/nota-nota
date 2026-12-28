@@ -5,6 +5,9 @@ export const financeLabels = {
 };
 export const channelLabels = { fund: "Tampungan", external: "Rekening langsung", holder: "Pemegang dana" };
 export const managed = record => record?.financeVersion === 1;
+export const canAttachReceipt = (record, actor) =>
+  Boolean(record && actor && record.stage !== "rejected" &&
+    (record.stage !== "closed" || managed(record) || actor.role === "owner"));
 
 const cleanText = value => String(value ?? "").trim().replace(/\s+/g, " ").slice(0, 120);
 const sourceKey = value => cleanText(value).toLocaleLowerCase("id");

@@ -1,5 +1,5 @@
 import { bukaAmplop, kunciAmplop } from "./kunci.js";
-import { addFinanceEntry, financeClose, managed } from "./finance.js";
+import { addFinanceEntry, canAttachReceipt, financeClose, managed } from "./finance.js?v=20261228-nota";
 
 const repoApi = "https://api.github.com/repos/vigufarm-web/nota-nota";
 const dataUrl = `${repoApi}/contents/nota-data.enc.json`;
@@ -127,16 +127,22 @@ export function connectWorkspace() {
     if (actor?.role !== "owner") throw new Error("Tindakan ini hanya tersedia untuk admin utama.");
   }
 
-  function acceptsReceipt(record) {
-    return record.stage !== "rejected" && (record.stage !== "closed" || managed(record));
+  function receiptDetails(document, record, details) {
+    const { name, date, amount } = details;
+    const paymentId = typeof details.paymentId === "string" ? details.paymentId : "";
+    if (paymentId && (!managed(record) || !(document.financeEntries ?? []).some(entry =>
+      entry.type === "pay" && entry.requestId === record.id && entry.id === paymentId))) {
+      throw new Error("Pembayaran untuk nota ini sudah berubah. Pilih pembayaran dari pengajuan yang sama.");
+    }
+    return managed(record) ? { name, date, amount, paymentId } : { name, date, amount };
   }
 
   async function resolveReceiptFolder(requestId, root, findFolder) {
     let folderId;
     const leaseId = crypto.randomUUID();
-    await mutate(document => {
+    await mutate((document, actor) => {
       const record = findRequest(document, requestId);
-      if (document.folder?.url !== root.url || !acceptsReceipt(record)) {
+      if (document.folder?.url !== root.url || !canAttachReceipt(record, actor)) {
         throw new Error("Folder atau status pengajuan sudah berubah. Buka ulang rincian pengajuan.");
       }
       folderId = record.driveFolder?.rootId === root.id ? record.driveFolder.id : null;
@@ -147,9 +153,9 @@ export function connectWorkspace() {
     if (folderId) return folderId;
     try {
       folderId = await findFolder();
-      await mutate(document => {
+      await mutate((document, actor) => {
         const record = findRequest(document, requestId);
-        if (record.folderLease?.id !== leaseId || document.folder?.url !== root.url) {
+        if (record.folderLease?.id !== leaseId || document.folder?.url !== root.url || !canAttachReceipt(record, actor)) {
           throw new Error("Subfolder berubah saat disiapkan. Coba unggah kembali.");
         }
         record.driveFolder = { rootId: root.id, id: folderId };
@@ -268,20 +274,18 @@ export function connectWorkspace() {
     addReceipt: (id, requestId, details, rootUrl) => mutate((document, actor) => {
       const record = findRequest(document, requestId);
       if (record.receipts.some(item => item.id === id)) return false;
-      if (!acceptsReceipt(record)) throw new Error("Status pengajuan sudah berubah sehingga nota belum dapat dicatat.");
+      if (!canAttachReceipt(record, actor)) throw new Error("Status pengajuan sudah berubah sehingga nota belum dapat dicatat.");
       if (document.folder?.url !== rootUrl) throw new Error("Folder induk berubah saat unggah. Buka ulang rincian pengajuan.");
-      if (managed(record) && !(document.financeEntries ?? []).some(entry =>
-        entry.type === "pay" && entry.requestId === requestId && entry.id === details.paymentId)) {
-        throw new Error("Pilih pembayaran yang sesuai untuk lampiran nota.");
-      }
-      record.receipts.push({ id, ...details, uploadedBy: actor.name, uploaderUid: actor.uid, createdAt: new Date().toISOString() });
+      const receipt = receiptDetails(document, record, details);
+      record.receipts.push({ id, ...receipt, uploadedBy: actor.name, uploaderUid: actor.uid, createdAt: new Date().toISOString() });
     }),
     editReceipt: (requestId, id, details, baseRevision) => mutate((document, actor) => {
       const record = findRequest(document, requestId);
       const item = record.receipts.find(receipt => receipt.id === id);
       if (!item) throw new Error("Nota tidak ditemukan.");
       if ((item.editedAt ?? "") !== baseRevision) throw new Error("Rincian nota sudah diubah. Buka ulang nota untuk melihat data terbaru.");
-      Object.assign(item, details, { editedBy: actor.name, editorUid: actor.uid, editedAt: new Date().toISOString() });
+      const receipt = receiptDetails(document, record, { ...details, paymentId: details.paymentId ?? item.paymentId });
+      Object.assign(item, receipt, { editedBy: actor.name, editorUid: actor.uid, editedAt: new Date().toISOString() });
     }),
   };
 }

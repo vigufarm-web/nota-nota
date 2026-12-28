@@ -79,10 +79,14 @@ function renderSettings() {
 }
 
 function renderSaveStatus() {
-  const canSave = workspace.hasToken();
+  const { mode, stored } = workspace.saveStatus();
+  const canSave = Boolean(mode);
   const status = get("save-status");
-  status.textContent = canSave ? "Token terpasang" : "Perlu token untuk menyimpan";
+  status.textContent = mode === "device" ? "Token diingat di browser" : canSave ? "Token terpasang" :
+    stored ? "Token tersimpan perlu dipasang ulang" : "Perlu token untuk menyimpan";
   status.classList.toggle("is-ready", canSave);
+  get("remember-current-token").hidden = account?.role !== "owner" || mode !== "tab";
+  get("forget-token").hidden = account?.role !== "owner" || !(stored || canSave);
   get("new-request").disabled = !dataReady || !canSave;
   get("editor-save-notice").hidden = account?.role !== "editor" || canSave;
   get("owner-save-notice").hidden = account?.role !== "owner" || canSave;
@@ -644,25 +648,36 @@ get("refresh-data").addEventListener("click", async event => {
     button.disabled = false;
   }
 });
-saveSettingsForm.addEventListener("submit", async event => {
-  event.preventDefault();
+async function updateSaveSettings(change) {
   if (account?.role !== "owner") return;
-  const button = saveSettingsForm.querySelector('button[type="submit"]');
+  const buttons = [...saveSettingsForm.querySelectorAll("button")];
+  if (buttons.some(button => button.disabled)) return;
   const message = get("save-settings-message");
-  button.disabled = true;
+  buttons.forEach(button => { button.disabled = true; });
   try {
-    await workspace.setToken(saveSettingsForm.elements.token.value);
+    await change();
     renderSaveStatus();
     message.classList.remove("error");
-    message.textContent = workspace.hasToken() ? "Token terpasang untuk tab ini." : "Token simpan dilepas dari tab ini.";
+    const { mode, stored } = workspace.saveStatus();
+    message.textContent = mode === "device" ? "Token diingat di browser ini. Tekan Hapus token untuk melepasnya." :
+      mode === "tab" ? "Token terpasang untuk tab ini." : stored ? "Token tersimpan perlu dipasang ulang." : "Token simpan sudah dihapus.";
   } catch (error) {
     message.classList.add("error");
     message.textContent = workspaceError(error);
   } finally {
     saveSettingsForm.elements.token.value = "";
-    button.disabled = false;
+    saveSettingsForm.elements.remember.checked = false;
+    buttons.forEach(button => { button.disabled = false; });
   }
+}
+saveSettingsForm.addEventListener("submit", event => {
+  event.preventDefault();
+  const { token, remember } = saveSettingsForm.elements;
+  updateSaveSettings(() => token.value.trim() ? workspace.setToken(token.value, remember.checked) :
+    remember.checked ? workspace.rememberToken() : Promise.reject(new Error("Isi token atau pilih Hapus token.")));
 });
+get("remember-current-token").addEventListener("click", () => updateSaveSettings(() => workspace.rememberToken()));
+get("forget-token").addEventListener("click", () => updateSaveSettings(() => workspace.clearToken()));
 settingsForm.addEventListener("submit", async event => {
   event.preventDefault();
   if (account?.role !== "owner" || !dataReady || !driveAvailable) return;
@@ -867,8 +882,14 @@ receiptForm.addEventListener("submit", async event => {
 
 async function start() {
   try {
-    const { connectWorkspace } = await import("./workspace.js?v=20261228-nota");
+    const { connectWorkspace } = await import("./workspace.js?v=20261228-ingat");
     workspace = connectWorkspace();
+    workspace.watchSaveStatus(() => {
+      if (account && dataReady) {
+        renderSaveStatus();
+        if (!uploading && detailDialog.open) showDetails(selectedId);
+      }
+    });
     workspace.watchMember(showAccount);
   } catch (error) {
     showSignInMessage(workspaceError(error), true);

@@ -1,9 +1,9 @@
 import { bukaAmplop, kunciAmplop } from "./kunci.js";
 import { addFinanceEntry, canAttachReceipt, financeClose, managed } from "./finance.js?v=20261228-nota";
+import { createSaveTokenStore } from "./save-token.js?v=20261228-ingat";
 
 const repoApi = "https://api.github.com/repos/vigufarm-web/nota-nota";
 const dataUrl = `${repoApi}/contents/nota-data.enc.json`;
-const tokenKey = "dana-kebun-nota-save-token";
 const alphabet = /^[a-z0-9_]{2,32}$/;
 
 function bytesFromBase64(value) {
@@ -52,9 +52,8 @@ export function connectWorkspace() {
   let key = "";
   let member = null;
   let opened = null;
-  let token = "";
-  try { token = sessionStorage.getItem(tokenKey) ?? ""; }
-  catch { /* The token can still be set for the current page. */ }
+  let onSaveStatus = () => {};
+  const saveToken = createSaveTokenStore(() => onSaveStatus(saveToken.state()));
   let onMember = () => {};
   let onData = () => {};
   let onEditors = () => {};
@@ -67,6 +66,7 @@ export function connectWorkspace() {
       member = null;
       opened = null;
       key = "";
+      saveToken.lock();
       generation++;
       onMember({ denied: true });
       throw new Error("Akses akun berubah. Masuk kembali untuk melanjutkan.");
@@ -83,7 +83,7 @@ export function connectWorkspace() {
   async function refresh() {
     if (!member) return;
     const before = generation;
-    const result = await readEnvelope(token);
+    const result = await readEnvelope(saveToken.token());
     if (generation !== before || result.sha === opened.sha) return;
     const document = await bukaAmplop(result.envelope, key);
     if (generation === before) publish({ ...result, document });
@@ -93,14 +93,18 @@ export function connectWorkspace() {
     const requestedBy = member?.uid;
     const work = pending.then(async () => {
       if (!member || member.uid !== requestedBy) throw new Error("Masuk kembali untuk menyimpan perubahan.");
-      if (!token) throw new Error("Pasang token simpan GitHub sebelum mengubah data.");
+      if (!saveToken.token()) throw new Error("Pasang token simpan GitHub sebelum mengubah data.");
       for (let attempt = 0; attempt < 3; attempt++) {
         await refresh();
         if (!member || member.uid !== requestedBy) throw new Error("Sesi login sudah berubah.");
+        const actor = member;
         const base = opened;
         const document = structuredClone(base.document);
         if (change(document, member) === false) return;
         const envelope = await kunciAmplop(document, key);
+        const token = saveToken.token();
+        if (member !== actor) throw new Error("Sesi login sudah berubah.");
+        if (!token) throw new Error("Mode simpan sudah dinonaktifkan. Pasang token sebelum melanjutkan.");
         try {
           const response = await github(dataUrl, { token, method: "PUT", body: {
             message: "Simpan data Dana Kebun", branch: "main", sha: base.sha,
@@ -174,6 +178,7 @@ export function connectWorkspace() {
 
   return {
     watchMember(callback) { onMember = callback; onMember(null); },
+    watchSaveStatus(callback) { onSaveStatus = callback; },
     watchData(callback) {
       onData = callback;
       if (opened) onData(opened.document.records, opened.document.folder, opened.document.financeEntries ?? []);
@@ -194,25 +199,36 @@ export function connectWorkspace() {
       if (!profile?.active || (await passwordHash(password, profile.pin.salt)).hash !== profile.pin.hash) {
         throw new Error("Username atau kata sandi salah, atau akses akun belum aktif.");
       }
+      if (profile.role === "owner") await saveToken.unlock(uid, password);
+      else saveToken.lock();
       member = { ...profile, uid };
       key = dataKey;
       opened = { ...result, document };
       generation++;
       onMember({ uid, name: profile.name, role: profile.role });
     },
-    signOut() { member = null; opened = null; key = ""; generation++; onMember(null); },
+    signOut() { member = null; opened = null; key = ""; saveToken.lock(); generation++; onMember(null); },
     refresh, resolveReceiptFolder,
-    hasToken: () => Boolean(token),
-    async setToken(value) {
+    hasToken: () => Boolean(saveToken.token()),
+    saveStatus: () => saveToken.state(),
+    async setToken(value, remember = false) {
       requireOwner(member);
       const next = value.trim();
       if (next && !next.startsWith("github_pat_")) throw new Error("Gunakan fine-grained token GitHub untuk repositori Nota.");
-      if (next) await readEnvelope(next);
-      token = next;
-      try {
-        if (token) sessionStorage.setItem(tokenKey, token);
-        else sessionStorage.removeItem(tokenKey);
-      } catch { /* The token stays in memory for the current page. */ }
+      if (!next) { saveToken.clear(); return; }
+      const actor = member;
+      await readEnvelope(next);
+      if (member !== actor) throw new Error("Sesi sudah berubah. Masuk kembali untuk menyiapkan mode simpan.");
+      if (remember) await saveToken.remember(next);
+      else saveToken.setSession(next);
+    },
+    rememberToken() {
+      requireOwner(member);
+      return saveToken.remember();
+    },
+    clearToken() {
+      requireOwner(member);
+      saveToken.clear();
     },
     saveDrive: folder => mutate((document, actor) => { requireOwner(actor); document.folder = folder; }),
     setEditorActive: (uid, active) => mutate((document, actor) => {

@@ -5,10 +5,10 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="color-scheme" content="light">
   <title>Dana Kebun</title>
-  <link rel="stylesheet" href="app.css?v=20261228-nota">
+  <link rel="stylesheet" href="app.css?v=20261228-ingat">
   <script src="drive-config.js" defer></script>
   <script src="drive.js?v=20261216-kas" defer></script>
-  <script type="module" src="app.js?v=20261228-nota"></script>
+  <script type="module" src="app.js?v=20261228-ingat"></script>
 </head>
 <body>
   <header class="top">
@@ -124,9 +124,14 @@
           <summary>Mode simpan <span id="save-status" class="connection-status"></span></summary>
           <form id="save-settings-form">
             <label>Token simpan GitHub<input name="token" type="password" autocomplete="off" placeholder="Fine-grained token untuk repo nota-nota"></label>
-            <button type="submit">Pasang token simpan</button>
+            <label class="save-token-choice"><input type="checkbox" name="remember"> Ingat token di browser ini</label>
+            <div class="receipt-actions">
+              <button type="submit">Pasang token simpan</button>
+              <button id="remember-current-token" type="button" hidden>Ingat token saat ini</button>
+              <button id="forget-token" type="button" hidden>Hapus token</button>
+            </div>
           </form>
-          <p id="save-settings-message" class="message" role="status">Token berlaku di tab ini. Kosongkan kolom dan simpan untuk melepas token.</p>
+          <p id="save-settings-message" class="message" role="status">Token yang diingat tersimpan terenkripsi dan aktif kembali saat admin masuk di browser ini.</p>
         </details>
         <details class="settings" id="admin-settings">
           <summary>Akses admin nota</summary>

@@ -335,6 +335,8 @@ progress { width: 100%; accent-color: var(--green); margin-top: 7px; }
 .detail-fund-metrics strong { font-size: 1.1rem; }
 #finance-ledger th, .funds-panel th { white-space: nowrap; }
 #finance-help { color: #466456; }
+#save-settings-form .save-token-choice { display: flex; flex-direction: row; align-items: center; gap: .55rem; }
+#save-settings-form .save-token-choice input { width: auto; min-height: 0; margin: 0; }
 @media (min-width: 620px) {
   .request-panel .filters { grid-template-columns: minmax(0, 1fr) auto auto; max-width: 780px; }
 }

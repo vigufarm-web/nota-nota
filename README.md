@@ -5,7 +5,7 @@ Aplikasi pencatatan pengajuan, persetujuan, pencairan, dan nota. Daftar pengajua
 ## Masuk dan menyimpan
 
 1. Masukkan kunci data, username, dan kata sandi akun Nota.
-2. OJORA membuka **Pengaturan → Mode simpan** dan memasang fine-grained token GitHub yang dibatasi ke repo `nota-nota` dengan izin **Contents: Read and write**. Untuk menyiapkan tab editor, OJORA memasang token, keluar, lalu editor masuk di tab yang sama. Token tersimpan selama tab tersebut terbuka.
+2. OJORA membuka **Pengaturan → Mode simpan** dan memasang fine-grained token GitHub yang dibatasi ke repo `nota-nota` dengan izin **Contents: Read and write**. Pilih **Ingat token di browser ini** saat memasang token, atau klik **Ingat token saat ini** jika token sudah aktif. Salinan terenkripsi bisa dibuka kembali saat OJORA masuk di profil browser yang sama. Pilih **Hapus token** untuk menghapusnya dari browser. Untuk menyiapkan tab editor, OJORA memasang token dengan opsi ingat tidak dicentang, keluar, lalu editor masuk di tab yang sama.
 3. Gunakan **Muat ulang data** untuk melihat perubahan terbaru dari perangkat lain.
 
 Admin utama mengelola pengajuan, persetujuan, pencairan, folder induk, dan status akses editor. Editor dapat menambah nota dan mengubah rinciannya. Rincian nota menampilkan akun penginput dan akun terakhir yang mengubahnya. Pilih filter **Pencairan tanpa nota** untuk melihat pencairan yang masih perlu dilengkapi.
